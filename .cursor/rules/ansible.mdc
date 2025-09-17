@@ -1,0 +1,90 @@
+---
+description: "Ansible-specific rules for Mattermost deployment"
+globs: ["ansible/**/*.yml", "ansible/**/*.yaml"]
+alwaysApply: false
+---
+
+# Ansible Best Practices
+
+## Configuration Management
+- **NEVER use templates** - Always use `copy` module with `content` parameter
+- **Always examine existing configuration first** before making changes
+- Use `lineinfile` or `blockinfile` to modify existing files when possible
+- Backup original files before modification (`backup: true`)
+- Use `shell` or `command` modules for complex configuration changes
+
+## Task Structure
+- Use descriptive task names that explain what the task does
+- Group related tasks into roles
+- Use handlers for service restarts and configuration reloads
+- Use `become: true` on block level, not individual tasks
+- Use `check_mode` compatible tasks where possible
+
+## YAML Formatting
+- Use 2 spaces for indentation
+- Use `---` at the beginning of YAML files
+- Use `true`/`false` for boolean values, not `yes`/`no`
+- Use `|` for multi-line strings, `>` for folded strings
+
+## Variable Management
+- Use group_vars and host_vars appropriately
+- Prefix role variables with role name
+- Use Ansible Vault for sensitive data
+- Document all variables in defaults/main.yml
+
+## Security
+- Never use `shell` or `command` modules when specific modules exist
+- Validate file permissions and ownership
+- Use `no_log: true` for sensitive operations
+- Implement proper firewall rules
+
+## Configuration Examples
+
+### ❌ WRONG - Using templates
+```yaml
+- name: Configure service
+  template:
+    src: config.j2
+    dest: /etc/service/config
+```
+
+### ✅ CORRECT - Using copy with content
+```yaml
+- name: Configure service
+  copy:
+    content: |
+      # Service configuration
+      setting1=value1
+      setting2=value2
+    dest: /etc/service/config
+    backup: true
+```
+
+### ✅ CORRECT - Modifying existing files
+```yaml
+- name: Enable service setting
+  lineinfile:
+    path: /etc/service/config
+    regexp: '^#?setting1='
+    line: 'setting1=enabled'
+    backup: true
+```
+
+## Example Task Format
+```yaml
+- name: Install Docker CE
+  apt:
+    name: docker-ce
+    state: present
+    update_cache: true
+  become: true
+  tags:
+    - docker
+    - packages
+```
+
+## Inventory Management
+- Use meaningful group names
+- Document host variables
+- Keep production and staging inventories separate
+- Use consistent naming conventions

@@ -1,0 +1,15 @@
+---
+# Inventory for existing server deployment (skip Hetzner creation)
+all:
+  children:
+    servers:
+      hosts:
+        mail.andrianoff.online:
+          ansible_host: YOUR_SERVER_IP_HERE  # Replace with actual IP
+          ansible_user: root  # or deploy user if already created
+          server_role: mailcow
+          architecture: amd64  # or arm64 depending on your server
+          
+  vars:
+    ansible_ssh_private_key_file: ~/.ssh/id_rsa
+    ansible_ssh_common_args: '-o StrictHostKeyChecking=no'

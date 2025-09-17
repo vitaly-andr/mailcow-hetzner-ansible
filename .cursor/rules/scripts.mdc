@@ -1,0 +1,86 @@
+---
+description: "Rules for shell scripts and utilities"
+globs: ["scripts/**/*.sh", "scripts/**/*.py", "!docs/**/*.py"]
+alwaysApply: false
+---
+
+# Shell Script Best Practices
+
+## Script Structure
+- Always include proper shebang (#!/bin/bash or #!/bin/sh)
+- Use `set -euo pipefail` for error handling
+- Quote all variables to prevent word splitting
+- Use meaningful function and variable names
+- Include usage information and help text
+
+## Error Handling
+- Check command exit codes
+- Provide meaningful error messages
+- Use early returns for error conditions
+- Log errors appropriately
+- Clean up temporary files on exit
+
+## Script Template
+```bash
+#!/bin/bash
+set -euo pipefail
+
+# Script description and usage
+SCRIPT_NAME=$(basename "$0")
+SCRIPT_DIR=$(dirname "$0")
+
+usage() {
+    cat << EOF
+Usage: $SCRIPT_NAME [OPTIONS]
+
+Description of what this script does.
+
+OPTIONS:
+    -h, --help      Show this help message
+    -v, --verbose   Enable verbose output
+
+EXAMPLES:
+    $SCRIPT_NAME --verbose
+EOF
+}
+
+main() {
+    # Main script logic here
+    echo "Script execution completed successfully"
+}
+
+# Parse command line arguments
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        -v|--verbose)
+            VERBOSE=true
+            shift
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            usage >&2
+            exit 1
+            ;;
+    esac
+done
+
+main "$@"
+```
+
+## Security Considerations
+- Validate all inputs
+- Avoid using eval or exec
+- Use secure temporary file creation
+- Set appropriate file permissions
+- Never log sensitive information
+
+## Python Scripts
+- Follow PEP 8 style guidelines
+- Use type hints where appropriate
+- Include docstrings for functions and classes
+- Use argparse for command-line arguments
+- Handle exceptions properly

@@ -1,0 +1,49 @@
+---
+description: "Git and version control rules"
+globs: ["**/*", "!docs/**/*"]
+alwaysApply: true
+---
+
+# Git and Version Control
+
+## Commit Message Format
+Use conventional commits format:
+- `feat:` new features
+- `fix:` bug fixes
+- `docs:` documentation changes
+- `style:` formatting changes
+- `refactor:` code refactoring
+- `test:` adding tests
+- `chore:` maintenance tasks
+
+## Commit Message Examples
+```
+feat(ansible): add SSL certificate automation
+fix(docs): correct installation command syntax
+docs(readme): update deployment prerequisites
+refactor(scripts): improve error handling in export script
+```
+
+## Branch Management
+- Use descriptive branch names
+- Keep branches focused on single features/fixes
+- Delete merged branches
+- Use pull requests for code review
+
+## File Management
+- Keep .gitignore up to date
+- Never commit sensitive data
+- Use .gitattributes for file handling
+- Maintain clean repository structure
+
+## Security
+- Use signed commits when possible
+- Review all changes before committing
+- Use Ansible Vault for secrets
+- Rotate credentials regularly
+
+## Example Branch Names
+- `feature/ssl-automation`
+- `fix/documentation-typos`
+- `chore/update-dependencies`
+- `docs/add-deployment-guide`

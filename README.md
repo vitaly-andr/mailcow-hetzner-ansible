@@ -1,4 +1,4 @@
-# mailserver-ansible
+его уже создал# mailserver-ansible
 
 Ansible playbook to automatically set up a [mailcow](https://github.com/mailcow/mailcow-dockerized/) on [Hetzner Cloud](https://www.hetzner.com/cloud),
 including provisioning of the server itself, with optional backups to a
@@ -21,12 +21,44 @@ git submodule update --recursive
 
 ## Running the playbook
 
+### Option 1: Create new server on Hetzner Cloud
+
 Copy `config.yml.example` to `config.yml` and change the variables according to your wishes.
 
 Run the playbook:
-```
+```bash
 ansible-playbook ansible/site.yml --extra-vars "@config.yml"
 ```
+
+### Option 2: Deploy to existing server
+
+If you already have a server and want to skip Hetzner Cloud creation:
+
+1. **Configure inventory:**
+   ```bash
+   cp inventory-existing.yml inventory.yml
+   # Edit inventory.yml with your server IP
+   ```
+
+2. **Configure variables:**
+   ```bash
+   cp config-existing-server.yml config.yml
+   # Edit config.yml with your settings
+   ```
+
+3. **Setup secrets (recommended):**
+   ```bash
+   # Store secrets in Bitwarden first, then:
+   source scripts/bw-unlock.sh
+   source scripts/export-mailcow-secrets.sh
+   source .env
+   ```
+
+4. **Deploy:**
+   ```bash
+   ansible-playbook ansible/site-existing-server.yml --extra-vars "@config.yml"
+   ```
+
 Instead of copying the config and defining the variables there you can also
 [use environment variables to define them one by one](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#defining-variables-at-runtime).
 

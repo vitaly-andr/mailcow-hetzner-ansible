@@ -1,0 +1,49 @@
+---
+description: "Base rules for Mattermost Deploy project"
+globs: ["**/*", "!docs/**/*"]
+alwaysApply: true
+---
+
+# Mattermost Deploy Project Rules
+
+## Project Overview
+This is a Mattermost deployment project containing:
+- Ansible playbooks for infrastructure automation
+- Deployment scripts and utilities
+- Note: `docs/` folder is a separate repository for reference only
+
+## General Rules
+- Always use English for all communications and documentation
+- Follow conventional commits format
+- Prioritize security and best practices
+- Use descriptive variable and function names
+- Implement proper error handling with early returns
+
+## File Organization
+- Keep Ansible playbooks modular and role-based
+- Maintain clear documentation structure
+- Use consistent naming conventions across all files
+
+## Code Quality
+- Write self-documenting code
+- Use YAML best practices for Ansible
+- Follow Python PEP 8 for Python scripts
+- Ensure all scripts are executable and have proper shebangs
+
+## Security
+- Never commit sensitive data (passwords, keys, tokens)
+- Use Ansible Vault for sensitive variables
+- Follow security hardening practices
+- Validate all user inputs in scripts
+
+## Testing
+- Test Ansible playbooks in staging before production
+- Validate documentation builds successfully
+- Test all scripts with various inputs
+- Use dry-run mode when available
+
+## Documentation
+- Keep README files up to date
+- Document all configuration options
+- Provide examples for complex configurations
+- Use clear, concise language

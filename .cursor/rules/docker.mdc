@@ -1,0 +1,72 @@
+---
+description: "Docker-specific rules for containerized deployments"
+globs: ["**/Dockerfile", "**/docker-compose*.yml", "**/docker-compose*.yaml"]
+alwaysApply: false
+---
+
+# Docker Best Practices
+
+## Dockerfile Guidelines
+- Use specific base image tags, avoid `latest`
+- Use multi-stage builds to reduce image size
+- Run containers as non-root user when possible
+- Use .dockerignore to exclude unnecessary files
+- Combine RUN commands to reduce layers
+
+## Security
+- Scan images for vulnerabilities
+- Use minimal base images (alpine, distroless)
+- Don't store secrets in images
+- Use secrets management for sensitive data
+- Keep base images updated
+
+## Example Dockerfile Structure
+```dockerfile
+# Use specific version
+FROM node:18-alpine AS builder
+
+# Set working directory
+WORKDIR /app
+
+# Copy package files first for better caching
+COPY package*.json ./
+RUN npm ci --only=production
+
+# Copy source code
+COPY . .
+
+# Build application
+RUN npm run build
+
+# Production stage
+FROM nginx:alpine
+COPY --from=builder /app/dist /usr/share/nginx/html
+EXPOSE 80
+CMD ["nginx", "-g", "daemon off;"]
+```
+
+## Docker Compose
+- Use version 3.x format
+- Define health checks for services
+- Use environment files for configuration
+- Set resource limits
+- Use named volumes for persistent data
+
+## Container Management
+- Use restart policies appropriately
+- Monitor container health
+- Log to stdout/stderr
+- Use proper signal handling
+- Clean up stopped containers
+
+## Networking
+- Use custom networks for service isolation
+- Expose only necessary ports
+- Use environment variables for service discovery
+- Implement proper service dependencies
+
+## Volume Management
+- Use named volumes for persistent data
+- Backup volumes regularly
+- Use bind mounts only for development
+- Set appropriate volume permissions

@@ -1,0 +1,89 @@
+---
+description: "Python-specific rules for utility scripts"
+globs: ["**/*.py", "!docs/**/*.py"]
+alwaysApply: false
+---
+
+# Python Code Standards
+
+## Code Style
+- Follow PEP 8 style guidelines strictly
+- Use Black formatter for consistent formatting
+- Use isort for import organization
+- Maximum line length: 88 characters (Black default)
+
+## Type Hints
+- Use type hints for function parameters and return values
+- Use typing module for complex types
+- Use Optional for nullable values
+- Use Union for multiple possible types
+
+## Documentation
+- Use Google-style docstrings
+- Document all public functions and classes
+- Include examples in docstrings where helpful
+- Keep docstrings up to date with code changes
+
+## Error Handling
+- Use specific exception types
+- Provide meaningful error messages
+- Use try/except blocks appropriately
+- Log errors with appropriate levels
+
+## Example Function
+```python
+from typing import List, Optional
+import logging
+
+logger = logging.getLogger(__name__)
+
+def process_files(file_paths: List[str], 
+                 output_dir: Optional[str] = None) -> bool:
+    """Process a list of files and save results.
+    
+    Args:
+        file_paths: List of file paths to process
+        output_dir: Optional output directory, defaults to current dir
+        
+    Returns:
+        True if all files processed successfully, False otherwise
+        
+    Raises:
+        FileNotFoundError: If any input file doesn't exist
+        PermissionError: If output directory is not writable
+        
+    Example:
+        >>> files = ['file1.txt', 'file2.txt']
+        >>> success = process_files(files, '/tmp/output')
+        >>> print(success)
+        True
+    """
+    if not file_paths:
+        logger.warning("No files provided for processing")
+        return False
+        
+    try:
+        # Processing logic here
+        return True
+    except Exception as e:
+        logger.error(f"Error processing files: {e}")
+        return False
+```
+
+## Imports
+- Group imports: standard library, third-party, local
+- Use absolute imports
+- Import only what you need
+- Avoid wildcard imports
+
+## Testing
+- Write unit tests for all functions
+- Use pytest as testing framework
+- Aim for high test coverage
+- Test edge cases and error conditions
+
+## Security
+- Validate all inputs
+- Use secure random generators
+- Avoid eval() and exec()
+- Sanitize file paths and user inputs

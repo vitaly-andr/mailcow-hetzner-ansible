@@ -1,0 +1,55 @@
+#----------------------------------------#
+#     Configuration for existing server   #
+#----------------------------------------#
+# Use this config if you already have a server and don't need Hetzner API
+# Skip the hetzner role and deploy directly to existing server
+
+# Comment out or remove hcloud_token if using existing server
+# hcloud_token: not_needed_for_existing_server
+
+# Server details (not needed for creation, just for reference)
+server_name: mail-andrianoff-existing
+server_type: cx22  # Just for documentation
+server_location: nbg1  # Just for documentation
+server_backups: no
+
+# SSH keys (add your public key to server manually or via cloud console)
+server_ssh_keys:
+  - { name: "AdminKey", key: "{{ lookup('env', 'SSH_PUBLIC_KEY') | default('ssh-ed25519 AAAA...') }}" }
+
+#----------------------------------------#
+#          mailcow configuration         #
+#----------------------------------------#
+hostname: mail.andrianoff.online
+# Server and mailserver timezone
+timezone: Europe/Moscow
+# mailcow version (use latest stable)
+mailcow_version: 2024-01
+# Mailcow full text search
+mailcow_fts: yes
+# Watchdog notification contact information
+mailcow_watchdog_contact: admin@mail.andrianoff.online
+# Let's Encrypt registration contact information
+mailcow_acme_contact: admin@mail.andrianoff.online
+# Whether to enable MTA-STS (needs additional dns configuration)
+mta_sts: yes
+
+#----------------------------------------#
+#           Backup configuration         #
+#----------------------------------------#
+# Whether backup using Borgbackup to an external server should be enabled
+backup_enabled: yes
+# Passphrase for the Borgbackup repository (store in Bitwarden)
+backup_passphrase: "{{ lookup('env', 'BACKUP_PASSPHRASE') | default('change-this-passphrase') }}"
+# SSH private key as base64 for connecting to the backup host (store in Bitwarden)
+backup_private_key: "{{ lookup('env', 'BACKUP_PRIVATE_KEY') | default('') }}"
+# Backup server configuration (Hetzner Storage Box recommended)
+backup_user: "{{ lookup('env', 'BACKUP_USER') | default('u491413-sub3') }}"
+backup_host: "{{ lookup('env', 'BACKUP_HOST') | default('u491413-sub3.your-storagebox.de') }}"
+backup_port: 23
+backup_path: ./mailcow-backups
+# Healthchecks monitoring (optional - set to 'no' if not using)
+backup_healthchecks_enabled: no
+backup_healthchecks_webhook: "{{ lookup('env', 'BACKUP_HEALTHCHECK_URL') | default('') }}"
+# Services to make restorable (empty by default for security)
+backup_restorable: []
