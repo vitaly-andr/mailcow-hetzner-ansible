@@ -46,12 +46,17 @@ backup_passphrase: "{{ lookup('env', 'BACKUP_PASSPHRASE') | default('change-this
 # SSH private key as base64 for connecting to the backup host (store in Bitwarden)
 backup_private_key: "{{ lookup('env', 'BACKUP_PRIVATE_KEY') | default('') }}"
 # Backup server configuration (Hetzner Storage Box recommended)
-backup_user: "{{ lookup('env', 'BACKUP_USER') | default('u491413-sub3') }}"
-backup_host: "{{ lookup('env', 'BACKUP_HOST') | default('u491413-sub3.your-storagebox.de') }}"
+backup_user: "{{ lookup('env', 'BACKUP_USER') | default('u491413-sub1') }}"
+backup_host: "{{ lookup('env', 'BACKUP_HOST') | default('u491413-sub1.your-storagebox.de') }}"
 backup_port: 23
-backup_path: ./mailcow-backups
+backup_path: ./backups
 # Healthchecks monitoring (optional - set to 'no' if not using)
 backup_healthchecks_enabled: no
 backup_healthchecks_webhook: "{{ lookup('env', 'BACKUP_HEALTHCHECK_URL') | default('') }}"
 # Services to make restorable (empty by default for security)
-backup_restorable: []
+backup_restorable: ["vmail"]
+
+# MailCow maintenance settings
+mailcow__force_restart: false  # Set to true only when you need to restart containers
+mailcow__update_admin_password: false  # Set to true only when you need to change admin password
+mailcow__update_config: false  # Set to true only when you need to update config files
