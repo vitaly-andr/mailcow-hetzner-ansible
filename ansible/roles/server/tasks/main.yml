@@ -1,4 +1,5 @@
 - import_tasks: network.yml
+  when: skip_network_config is not defined or not skip_network_config
 - import_tasks: setup.yml
 - import_tasks: dns.yml
 - import_tasks: docker.yml

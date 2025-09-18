@@ -35,6 +35,9 @@ cat > .env << EOF
 # Hetzner Cloud API (only needed if creating new server)
 export HCLOUD_TOKEN="$(bw get password "Hetzner Cloud API Token")"
 
+# MailCow Admin Password
+export MAILCOW_ADMIN_PASSWORD="$(bw get password "Admin login")"
+
 # Backup Configuration (Hetzner Storage Box)
 export BACKUP_PASSPHRASE="$(bw get password "MailCow Backup Passphrase")"
 export BACKUP_PRIVATE_KEY="$(bw get notes "MailCow Backup SSH Key")"
@@ -63,6 +66,7 @@ echo "   rm .env"
 echo ""
 echo "🔐 Store these secrets in Bitwarden:"
 echo "   - 'Hetzner Cloud API Token' (password) - only if creating new server"
+echo "   - 'Admin login' (login with password) - MailCow admin password"
 echo "   - 'MailCow Backup Passphrase' (login with password)"
 echo "   - 'MailCow Backup SSH Key' (secure note with base64 private key)"
 echo "   - 'Hetzner Storage Box MailCow' (login with username/URI)"

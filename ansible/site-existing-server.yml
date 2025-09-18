@@ -21,6 +21,8 @@
   environment:
     BORG_RSH: ssh -o StrictHostKeyChecking=no
   roles:
-    - server      # Basic server setup (DNS, Docker, network)
+    - role: server
+      vars:
+        skip_network_config: true  # Skip network config for existing server
     - mailcow     # Official MailCow role
     - mailcow-customized  # Custom configurations (backups, MTA-STS)

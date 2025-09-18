@@ -36,7 +36,7 @@
 
 - name: Install docker-compose
   get_url:
-    url: "https://github.com/docker/compose/releases/download/v{{ docker_compose_version }}/docker-compose-Linux-x86_64"
+    url: "https://github.com/docker/compose/releases/download/v{{ docker_compose_version }}/docker-compose-linux-{{ 'aarch64' if ansible_architecture == 'aarch64' else 'x86_64' }}"
     dest: /usr/local/bin/docker-compose
     mode: u+x,g+x,o+x
     force: true

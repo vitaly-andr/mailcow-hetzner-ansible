@@ -12,7 +12,17 @@ URI: ssh://u491413-sub3.your-storagebox.de:23
 Notes: MailCow backup storage subaccount
 ```
 
-### 2. ✅ **MailCow Backup Passphrase** (Login)
+### 2. ✅ **MailCow Admin Password** (Login)
+```
+Type: Login
+Name: MailCow Admin Password
+Username: admin
+Password: [создайте сильный пароль, например: MailCow2024!Admin#]
+URI: https://mail.andrianoff.online
+Notes: MailCow web interface admin password
+```
+
+### 3. ✅ **MailCow Backup Passphrase** (Login)
 ```
 Type: Login
 Name: MailCow Backup Passphrase

@@ -31,6 +31,8 @@ mailcow_fts: yes
 mailcow_watchdog_contact: admin@mail.andrianoff.online
 # Let's Encrypt registration contact information
 mailcow_acme_contact: admin@mail.andrianoff.online
+# MailCow admin password (store in Bitwarden)
+mailcow_admin_password: "{{ lookup('env', 'MAILCOW_ADMIN_PASSWORD') | default('moohoo123') }}"
 # Whether to enable MTA-STS (needs additional dns configuration)
 mta_sts: yes
 
