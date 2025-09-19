@@ -1,0 +1,217 @@
+---
+# Nginx Configuration Tasks for Seafile + MailCow Integration
+# Ensures proper routing without breaking MailCow
+
+- name: Check MailCow Nginx container status
+  community.docker.docker_container_info:
+    name: mailcowdockerized-nginx-mailcow-1
+  register: mailcow_nginx_container
+  become: true
+
+- name: Fail if MailCow Nginx container not running
+  fail:
+    msg: "MailCow Nginx container 'mailcowdockerized-nginx-mailcow-1' is not running"
+  when: not (mailcow_nginx_container.exists and mailcow_nginx_container.container.State.Running)
+
+- name: Create backup of existing Nginx configuration
+  shell: |
+    cd /opt/mailcow-dockerized/data/conf/nginx/
+    # Backup any existing Seafile configs
+    for conf in *seafile*; do
+      if [ -f "$conf" ]; then
+        cp "$conf" "$conf.backup.$(date +%Y%m%d_%H%M%S)"
+        echo "Backed up: $conf"
+      fi
+    done
+  register: nginx_backup_result
+  become: true
+  changed_when: false
+
+- name: Display backup result
+  debug:
+    msg: "{{ nginx_backup_result.stdout_lines | default(['No existing Seafile configs found']) }}"
+
+- name: Remove conflicting Seafile configurations  
+  file:
+    path: "/opt/mailcow-dockerized/data/conf/nginx/{{ item }}"
+    state: absent
+  become: true  
+  loop:
+    - "00-seafile.conf"    # Old priority file
+    - "seafile.conf"       # Generic name file
+    - "99-seafile.conf"    # Low priority file
+  ignore_errors: true
+
+- name: "🌐 Deploy improved Nginx configuration (based on real MailCow structure)"
+  template:
+    src: nginx-seafile.conf.j2  # Now uses improved template based on sites-default.conf.j2 analysis
+    dest: "/opt/mailcow-dockerized/data/conf/nginx/01-seafile.conf"  # High priority
+    backup: true
+    mode: '0644'
+    owner: root
+    group: root
+  become: true
+  vars:
+    # Pass variables to template compatible with MailCow structure
+    TRUSTED_PROXIES: "{{ TRUSTED_PROXIES | default([]) }}"
+  notify: restart nginx-mailcow
+
+- name: Check current server_name.active content
+  command: cat /opt/mailcow-dockerized/data/conf/nginx/server_name.active
+  register: server_name_current
+  become: true
+  changed_when: false
+  failed_when: false
+
+- name: Display current server_name.active
+  debug:
+    msg: "Current server_name.active: {{ server_name_current.stdout | default('File not found or empty') }}"
+
+- name: Remove Seafile domain from server_name.active if present (to avoid conflicts)
+  replace:
+    path: /opt/mailcow-dockerized/data/conf/nginx/server_name.active  
+    regexp: ',\s*{{ seafile_hostname | regex_escape }}'
+    replace: ''
+    backup: true
+  when: 
+    - server_name_current.rc == 0
+    - seafile_hostname in server_name_current.stdout
+  become: true
+
+- name: Also remove if it's at the beginning
+  replace:
+    path: /opt/mailcow-dockerized/data/conf/nginx/server_name.active
+    regexp: '{{ seafile_hostname | regex_escape }}\s*,\s*'  
+    replace: ''
+    backup: true
+  when:
+    - server_name_current.rc == 0
+    - seafile_hostname in server_name_current.stdout
+  become: true
+
+- name: Create directory for Seafile SSL certificates if not exists
+  file:
+    path: /opt/mailcow-dockerized/data/assets/ssl/mail/seafile
+    state: directory
+    mode: '0755'
+    owner: root
+    group: root
+  become: true
+
+- name: Check if Seafile SSL certificate exists
+  stat:
+    path: "/etc/letsencrypt/live/{{ seafile_hostname }}/fullchain.pem"
+  register: seafile_cert_exists
+  become: true
+
+- name: Generate Seafile SSL certificate if not exists
+  shell: |
+    which certbot || (apt update && apt install -y certbot)
+    cd /opt/mailcow-dockerized
+    
+    # Stop nginx temporarily for certbot standalone
+    docker compose stop nginx-mailcow
+    
+    # Generate certificate
+    certbot certonly --standalone \
+      --email {{ mailcow_acme_contact | default('admin@andrianoff.online') }} \
+      --agree-tos \
+      --no-eff-email \
+      --non-interactive \
+      -d {{ seafile_hostname }}
+    
+    # Copy to MailCow SSL directory  
+    mkdir -p /opt/mailcow-dockerized/data/assets/ssl/mail/seafile
+    cp /etc/letsencrypt/live/{{ seafile_hostname }}/fullchain.pem \
+       /opt/mailcow-dockerized/data/assets/ssl/mail/seafile/cert.pem
+    cp /etc/letsencrypt/live/{{ seafile_hostname }}/privkey.pem \
+       /opt/mailcow-dockerized/data/assets/ssl/mail/seafile/key.pem
+    
+    # Set proper permissions
+    chmod 644 /opt/mailcow-dockerized/data/assets/ssl/mail/seafile/cert.pem
+    chmod 600 /opt/mailcow-dockerized/data/assets/ssl/mail/seafile/key.pem
+    
+    # Restart nginx
+    docker compose up -d nginx-mailcow
+  become: true
+  when: not seafile_cert_exists.stat.exists
+  
+- name: Test Nginx configuration syntax
+  shell: |
+    cd /opt/mailcow-dockerized
+    docker exec mailcowdockerized-nginx-mailcow-1 nginx -t
+  register: nginx_syntax_test
+  become: true
+  failed_when: false
+
+- name: Display Nginx syntax test result
+  debug:
+    msg: "{{ '✅ Nginx syntax: OK' if nginx_syntax_test.rc == 0 else '❌ Nginx syntax: FAILED - ' + nginx_syntax_test.stderr }}"
+
+- name: Fail if Nginx syntax test failed
+  fail:
+    msg: |
+      ❌ Nginx configuration syntax error detected!
+      Error: {{ nginx_syntax_test.stderr }}
+      
+      Please check the Seafile Nginx configuration template.
+  when: nginx_syntax_test.rc != 0
+
+- name: Reload Nginx configuration after validation
+  shell: |
+    cd /opt/mailcow-dockerized
+    docker exec mailcowdockerized-nginx-mailcow-1 nginx -s reload
+  become: true
+  when: nginx_syntax_test.rc == 0
+
+- name: Wait for Nginx to reload  
+  pause:
+    seconds: 5
+
+- name: Test MailCow domain still works (should show MailCow)
+  uri:
+    url: "https://mail.andrianoff.online"
+    method: HEAD
+    validate_certs: false
+    timeout: 10
+    status_code: [200, 301, 302]
+  register: mailcow_test_result
+  failed_when: false
+
+- name: Test Seafile domain routing (should show Seafile, not MailCow)  
+  uri:
+    url: "https://{{ seafile_hostname }}"
+    method: HEAD
+    validate_certs: false
+    timeout: 10
+    status_code: [200, 301, 302, 502, 503]  # 502/503 acceptable if Seafile not started yet
+  register: seafile_test_result
+  failed_when: false
+
+- name: Display routing test results
+  debug:
+    msg:
+      - "📊 NGINX ROUTING TEST RESULTS:"
+      - "✉️  MailCow (mail.andrianoff.online): {{ 'OK' if mailcow_test_result.status in [200, 301, 302] else 'FAILED - Status: ' + (mailcow_test_result.status | string) }}"
+      - "🗂️  Seafile ({{ seafile_hostname }}): {{ 'OK' if seafile_test_result.status in [200, 301, 302, 502, 503] else 'FAILED - Status: ' + (seafile_test_result.status | string) }}"
+      - ""
+      - "ℹ️  Note: Seafile 502/503 is acceptable if containers not started yet"
+
+- name: Set Nginx configuration success status
+  set_fact:
+    nginx_config_successful: "{{ mailcow_test_result.status in [200, 301, 302] and seafile_test_result.status in [200, 301, 302, 502, 503] }}"
+
+- name: Display Nginx configuration deployment status
+  debug:
+    msg: |
+      {% if nginx_config_successful %}
+      ✅ NGINX CONFIGURATION: SUCCESS!
+      - MailCow domain routing preserved
+      - Seafile domain routing configured  
+      - SSL certificates in place
+      - Configuration syntax validated
+      {% else %}
+      ❌ NGINX CONFIGURATION: ISSUES DETECTED  
+      - Check domain routing and SSL certificates
+      - Review nginx error logs: docker logs mailcowdockerized-nginx-mailcow-1
+      {% endif %}

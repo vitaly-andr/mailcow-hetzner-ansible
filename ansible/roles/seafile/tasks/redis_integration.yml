@@ -1,0 +1,167 @@
+---
+# Redis Integration Tasks for Seafile + MailCow
+# Ensures proper Redis connection with correct credentials
+
+- name: Check if MailCow installation exists
+  stat:
+    path: /opt/mailcow-dockerized/mailcow.conf
+  register: mailcow_config_exists
+  become: true
+
+- name: Fail if MailCow not found
+  fail:
+    msg: "MailCow installation not found at /opt/mailcow-dockerized/"
+  when: not mailcow_config_exists.stat.exists
+
+- name: Extract MailCow Redis password from mailcow.conf
+  shell: |
+    source /opt/mailcow-dockerized/mailcow.conf
+    echo "${REDISPASS}"
+  register: mailcow_redis_password
+  become: true
+  changed_when: false
+  no_log: true  # Don't log password
+
+- name: Extract MailCow Redis port configuration  
+  shell: |
+    source /opt/mailcow-dockerized/mailcow.conf
+    echo "${REDIS_PORT}"
+  register: mailcow_redis_port_config
+  become: true
+  changed_when: false
+
+- name: Set Redis facts from MailCow configuration
+  set_fact:
+    redis_password_from_mailcow: "{{ mailcow_redis_password.stdout }}"
+    redis_port_from_mailcow: "{{ mailcow_redis_port_config.stdout.split(':')[1] | default('6379') }}"
+  no_log: true
+
+- name: Verify MailCow Redis container is running
+  community.docker.docker_container_info:
+    name: mailcowdockerized-redis-mailcow-1
+  register: mailcow_redis_container
+  become: true
+
+- name: Fail if MailCow Redis container not running
+  fail:
+    msg: "MailCow Redis container 'mailcowdockerized-redis-mailcow-1' is not running"
+  when: not (mailcow_redis_container.exists and mailcow_redis_container.container.State.Running)
+
+- name: Display Redis connection info (without password)
+  debug:
+    msg:
+      - "✅ MailCow Redis container: RUNNING"
+      - "🔗 Host: mailcowdockerized-redis-mailcow-1"  
+      - "📡 Port: {{ redis_port_from_mailcow }}"
+      - "🔒 Password: [CONFIGURED]"
+
+- name: Test network connectivity to Redis from host
+  shell: |
+    # Test if Redis port is accessible within MailCow network
+    docker run --rm --network mailcowdockerized_mailcow-network \
+      busybox:1.35 \
+      nc -z -w5 mailcowdockerized-redis-mailcow-1 6379
+  register: redis_network_test
+  become: true
+  failed_when: false
+
+- name: Display network test result
+  debug:
+    msg: "{{ '✅ Redis network connectivity: SUCCESS' if redis_network_test.rc == 0 else '❌ Redis network connectivity: FAILED' }}"
+
+- name: Test Redis authentication (if network accessible)
+  shell: |
+    # Test Redis auth using MailCow network
+    docker run --rm --network mailcowdockerized_mailcow-network \
+      redis:7.4.2-alpine \
+      redis-cli -h mailcowdockerized-redis-mailcow-1 -p 6379 \
+      -a "{{ redis_password_from_mailcow }}" ping
+  register: redis_auth_test  
+  become: true
+  failed_when: false
+  no_log: true
+  when: redis_network_test.rc == 0
+
+- name: Display Redis authentication test result
+  debug:
+    msg: "{{ '✅ Redis authentication: SUCCESS' if (redis_auth_test.skipped is not defined and redis_auth_test.rc == 0) else '❌ Redis authentication: FAILED' }}"
+  when: redis_network_test.rc == 0
+
+- name: Create Redis configuration validation script
+  copy:
+    content: |
+      #!/bin/bash
+      # Redis Configuration Validator for Seafile
+      
+      echo "=== REDIS CONFIGURATION VALIDATION ==="
+      echo "Host: mailcowdockerized-redis-mailcow-1"
+      echo "Port: 6379"
+      echo "Password: [CONFIGURED - {{ redis_password_from_mailcow | length }} chars]"
+      echo ""
+      
+      # Test from within MailCow network
+      echo "Testing Redis connectivity..."
+      docker run --rm --network mailcowdockerized_mailcow-network \
+        busybox:1.35 \
+        nc -z -w5 mailcowdockerized-redis-mailcow-1 6379
+      
+      if [ $? -eq 0 ]; then
+        echo "✅ Network connectivity: OK"
+        
+        echo "Testing Redis authentication..."
+        PING_RESULT=$(docker run --rm --network mailcowdockerized_mailcow-network \
+          redis:7.4.2-alpine \
+          redis-cli -h mailcowdockerized-redis-mailcow-1 -p 6379 \
+          -a "{{ redis_password_from_mailcow }}" ping 2>/dev/null)
+          
+        if [ "$PING_RESULT" = "PONG" ]; then
+          echo "✅ Authentication: OK"
+          echo "✅ Redis integration ready for Seafile"
+        else
+          echo "❌ Authentication: FAILED"
+          echo "❌ Redis integration NOT ready"
+        fi
+      else
+        echo "❌ Network connectivity: FAILED"
+        echo "❌ Cannot reach Redis container"
+      fi
+    dest: /opt/seafile/validate_redis.sh
+    mode: '0755'
+    owner: root
+    group: root
+  become: true
+  no_log: true
+
+- name: Update Seafile defaults with real Redis configuration
+  set_fact:
+    seafile_redis_password: "{{ redis_password_from_mailcow }}"
+    seafile_redis_port: "{{ redis_port_from_mailcow | int }}"
+  no_log: true
+
+- name: Create Redis environment variables for Seafile
+  blockinfile:
+    path: "{{ seafile_install_path }}/.redis_env"
+    create: true
+    mode: '0600'
+    owner: root
+    group: root
+    marker: "# {mark} REDIS CONFIGURATION FROM MAILCOW"
+    content: |
+      # MailCow Redis Configuration for Seafile
+      REDIS_HOST=mailcowdockerized-redis-mailcow-1
+      REDIS_PORT=6379
+      REDIS_PASSWORD={{ redis_password_from_mailcow }}
+      REDIS_DB=1  # Use different DB from MailCow (0)
+  become: true
+  no_log: true
+
+- name: Validate Redis configuration is ready for Seafile
+  assert:
+    that:
+      - redis_password_from_mailcow is defined
+      - redis_password_from_mailcow | length > 0
+      - mailcow_redis_container.exists
+      - mailcow_redis_container.container.State.Running
+      - redis_network_test.rc == 0
+    fail_msg: "❌ Redis configuration validation failed. Check MailCow Redis setup."
+    success_msg: "✅ Redis configuration validated successfully."

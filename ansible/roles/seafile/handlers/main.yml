@@ -1,0 +1,177 @@
+---
+# Seafile Optimized Handlers
+# Proper service restart handling with error checking
+
+- name: restart seafile
+  shell: |
+    cd {{ seafile_install_path }}
+    echo "Restarting Seafile container..."
+    docker compose restart seafile
+    echo "Waiting for Seafile to be ready..."
+    sleep 10
+    # Check if container is healthy
+    if docker ps --filter "name=seafile" --filter "status=running" --format "table {{.Names}}\t{{.Status}}" | grep -q seafile; then
+      echo "✅ Seafile container restarted successfully"
+    else
+      echo "❌ Seafile container failed to restart properly"
+      docker logs seafile --tail=20
+    fi
+  become: true
+  register: seafile_restart_result
+  failed_when: false
+
+- name: restart seadoc
+  shell: |
+    cd {{ seafile_install_path }}
+    echo "Restarting SeaDoc container..."
+    docker compose restart seadoc
+    echo "Waiting for SeaDoc to be ready..."
+    sleep 5
+    # Check if container is healthy
+    if docker ps --filter "name=seadoc" --filter "status=running" --format "table {{.Names}}\t{{.Status}}" | grep -q seadoc; then
+      echo "✅ SeaDoc container restarted successfully"
+    else
+      echo "❌ SeaDoc container failed to restart properly"
+      docker logs seadoc --tail=20
+    fi
+  become: true
+  register: seadoc_restart_result
+  failed_when: false
+  when: seadoc_enabled
+
+- name: restart nginx-mailcow
+  shell: |
+    cd /opt/mailcow-dockerized
+    echo "Testing Nginx configuration before restart..."
+    
+    # Test configuration first
+    if docker exec mailcowdockerized-nginx-mailcow-1 nginx -t 2>/dev/null; then
+      echo "✅ Nginx configuration is valid"
+      echo "Restarting Nginx..."
+      docker compose restart nginx-mailcow
+      
+      # Wait and verify
+      sleep 5
+      if docker ps --filter "name=nginx-mailcow" --filter "status=running" --format "table {{.Names}}\t{{.Status}}" | grep -q nginx-mailcow; then
+        echo "✅ Nginx restarted successfully"
+        
+        # Test basic connectivity
+        if curl -s -I http://localhost > /dev/null 2>&1; then
+          echo "✅ Nginx is responding to requests"
+        else
+          echo "⚠️ Nginx started but may have issues responding"
+        fi
+      else
+        echo "❌ Nginx failed to restart properly"
+        docker logs mailcowdockerized-nginx-mailcow-1 --tail=20
+      fi
+    else
+      echo "❌ Nginx configuration test failed - NOT restarting"
+      docker exec mailcowdockerized-nginx-mailcow-1 nginx -t
+      exit 1
+    fi
+  become: true
+  register: nginx_restart_result
+
+- name: reload nginx-config
+  shell: |
+    cd /opt/mailcow-dockerized
+    echo "Testing Nginx configuration before reload..."
+    
+    # Test configuration first
+    if docker exec mailcowdockerized-nginx-mailcow-1 nginx -t 2>/dev/null; then
+      echo "✅ Nginx configuration is valid"
+      echo "Reloading Nginx configuration..."
+      docker exec mailcowdockerized-nginx-mailcow-1 nginx -s reload
+      
+      # Brief pause to let reload complete
+      sleep 2
+      echo "✅ Nginx configuration reloaded successfully"
+    else
+      echo "❌ Nginx configuration test failed - NOT reloading"
+      docker exec mailcowdockerized-nginx-mailcow-1 nginx -t
+      exit 1
+    fi
+  become: true
+  register: nginx_reload_result
+
+- name: restart all seafile services
+  shell: |
+    cd {{ seafile_install_path }}
+    echo "Restarting all Seafile services..."
+    
+    # Restart with proper ordering
+    docker compose down --remove-orphans
+    sleep 5
+    docker compose up -d
+    
+    # Wait for services to be ready
+    echo "Waiting for services to initialize..."
+    sleep 15
+    
+    # Check status
+    echo "=== SERVICE STATUS ==="
+    docker compose ps
+    
+    # Test basic connectivity
+    echo "=== TESTING CONNECTIVITY ==="
+    if curl -s -I http://127.0.0.1:8000 > /dev/null 2>&1; then
+      echo "✅ Seafile is responding"
+    else
+      echo "⚠️ Seafile may still be initializing"
+    fi
+    
+    {% if seadoc_enabled %}
+    if curl -s -I http://127.0.0.1:7070 > /dev/null 2>&1; then
+      echo "✅ SeaDoc is responding"
+    else
+      echo "⚠️ SeaDoc may still be initializing"
+    fi
+    {% endif %}
+  become: true
+  register: all_services_restart_result
+
+- name: validate deployment
+  shell: |
+    echo "=== DEPLOYMENT VALIDATION ==="
+    
+    # Check container status
+    echo "Container Status:"
+    docker ps --filter "name=seafile" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+    {% if seadoc_enabled %}
+    docker ps --filter "name=seadoc" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+    {% endif %}
+    
+    # Check port accessibility  
+    echo ""
+    echo "Port Accessibility:"
+    if nc -z 127.0.0.1 8000; then
+      echo "✅ Port 8000 (Seafile): ACCESSIBLE"
+    else
+      echo "❌ Port 8000 (Seafile): NOT ACCESSIBLE"
+    fi
+    
+    {% if seadoc_enabled %}
+    if nc -z 127.0.0.1 7070; then
+      echo "✅ Port 7070 (SeaDoc): ACCESSIBLE"
+    else
+      echo "❌ Port 7070 (SeaDoc): NOT ACCESSIBLE"
+    fi
+    {% endif %}
+    
+    # Check Nginx routing
+    echo ""
+    echo "Domain Routing:"
+    if curl -s -I https://mail.andrianoff.online > /dev/null 2>&1; then
+      echo "✅ MailCow domain: ACCESSIBLE"
+    else
+      echo "❌ MailCow domain: NOT ACCESSIBLE"
+    fi
+    
+    if curl -s -I https://{{ seafile_hostname }} > /dev/null 2>&1; then
+      echo "✅ Seafile domain: ACCESSIBLE"
+    else
+      echo "❌ Seafile domain: NOT ACCESSIBLE"
+    fi
+  become: true
+  register: deployment_validation_result

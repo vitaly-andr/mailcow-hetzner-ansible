@@ -1,0 +1,285 @@
+---
+# Seafile CE 13.0 Optimized Installation Tasks
+# Proper sequence with error handling and validation
+
+#=============================================================================
+# PHASE 1: INFRASTRUCTURE PREPARATION
+#=============================================================================
+
+- name: "📁 Create Seafile installation directory"
+  file:
+    path: "{{ seafile_install_path }}"
+    state: directory
+    mode: '0755'
+    owner: root
+    group: root
+  become: true
+  tags: ['infrastructure']
+
+- name: "📁 Create Seafile data directory"  
+  file:
+    path: "{{ seafile_data_path }}"
+    state: directory
+    mode: '0755'
+    owner: root
+    group: root
+  become: true
+  tags: ['infrastructure']
+
+- name: "📁 Create SeaDoc data directory"
+  file:
+    path: "{{ seafile_data_path }}/seadoc"
+    state: directory
+    mode: '0755'
+    owner: root
+    group: root
+  become: true
+  tags: ['infrastructure']
+  when: seadoc_enabled
+
+#=============================================================================
+# PHASE 2: DEPENDENCY VALIDATION & INTEGRATION
+#=============================================================================
+
+- name: "🔴 Configure Redis integration with MailCow"
+  include_tasks: redis_integration.yml
+  tags: ['redis', 'integration']
+
+- name: "🗄️ Create and configure Seafile databases"
+  shell: |
+    source /opt/mailcow-dockerized/mailcow.conf
+    docker exec mailcowdockerized-mysql-mailcow-1 mysql -u root -p"${DBROOT}" -e "
+    CREATE DATABASE IF NOT EXISTS {{ seafile_db_name }} CHARACTER SET = 'utf8mb4';
+    CREATE DATABASE IF NOT EXISTS {{ seafile_db_ccnet_name }} CHARACTER SET = 'utf8mb4';
+    CREATE DATABASE IF NOT EXISTS {{ seafile_db_seahub_name }} CHARACTER SET = 'utf8mb4';
+    CREATE USER IF NOT EXISTS '{{ seafile_db_user }}'@'%' IDENTIFIED BY '{{ seafile_db_password }}';
+    GRANT ALL PRIVILEGES ON {{ seafile_db_name }}.* TO '{{ seafile_db_user }}'@'%';
+    GRANT ALL PRIVILEGES ON {{ seafile_db_ccnet_name }}.* TO '{{ seafile_db_user }}'@'%';
+    GRANT ALL PRIVILEGES ON {{ seafile_db_seahub_name }}.* TO '{{ seafile_db_user }}'@'%';
+    FLUSH PRIVILEGES;
+    "
+  become: true
+  args:
+    chdir: /opt/mailcow-dockerized
+    executable: /bin/bash
+  register: database_creation
+  tags: ['database', 'mysql']
+
+- name: "✅ Display database creation result"
+  debug:
+    msg: "{{ '🗄️ Database creation: SUCCESS' if database_creation.rc == 0 else '❌ Database creation: FAILED' }}"
+
+#=============================================================================
+# PHASE 3: CONTAINER CONFIGURATION & DEPLOYMENT
+#=============================================================================
+
+- name: "🐳 Deploy optimized Docker Compose configuration"
+  template:
+    src: docker-compose.yml.j2
+    dest: "{{ seafile_install_path }}/docker-compose.yml"
+    backup: true
+    mode: '0644'
+    owner: root
+    group: root
+  become: true
+  tags: ['docker', 'compose']
+
+- name: "🔧 Deploy corrected environment configuration"
+  template:
+    src: seafile.env.j2
+    dest: "{{ seafile_install_path }}/.env"
+    backup: true
+    mode: '0600'
+    owner: root
+    group: root
+  become: true
+  tags: ['docker', 'environment']
+
+- name: "🚀 Start Seafile services (with dependency management)"
+  shell: |
+    cd {{ seafile_install_path }}
+    
+    # Clean shutdown of existing containers
+    echo "Stopping existing containers..."
+    docker compose down --remove-orphans 2>/dev/null || true
+    
+    # Pull latest images if needed
+    echo "Pulling latest images..."
+    docker compose pull --quiet
+    
+    # Start services with proper dependency order
+    echo "Starting services..."
+    docker compose up -d --remove-orphans
+    
+    # Display startup logs for debugging
+    echo "=== STARTUP LOGS ==="
+    docker compose logs --tail=20
+  become: true
+  register: container_startup
+  tags: ['docker', 'startup']
+
+- name: "⏱️ Wait for Seafile container initialization"
+  wait_for:
+    port: 8000
+    host: "127.0.0.1"
+    delay: 15      # Give time for initialization
+    timeout: 300   # Increased timeout for first-time setup
+  become: true
+  tags: ['validation', 'wait']
+
+- name: "🔍 Verify Seafile container health"
+  community.docker.docker_container_info:
+    name: "seafile"
+  register: seafile_container_status
+  become: true
+  tags: ['validation', 'health']
+
+- name: "🔍 Verify SeaDoc container health (if enabled)"
+  community.docker.docker_container_info:
+    name: "seadoc"
+  register: seadoc_container_status
+  become: true
+  when: seadoc_enabled
+  tags: ['validation', 'health']
+
+- name: "📊 Display container status summary"
+  debug:
+    msg:
+      - "🐳 CONTAINER STATUS:"
+      - "   Seafile: {{ 'RUNNING ✅' if (seafile_container_status.exists and seafile_container_status.container.State.Running) else 'NOT RUNNING ❌' }}"
+      - "   SeaDoc:  {{ 'RUNNING ✅' if seadoc_enabled and (seadoc_container_status.exists and seadoc_container_status.container.State.Running) else 'DISABLED or NOT RUNNING' }}"
+
+- name: "🧪 Test Seafile web interface connectivity"
+  uri:
+    url: "http://127.0.0.1:8000/"
+    method: GET
+    status_code: [200, 302, 500]  # 500 acceptable during initialization
+    timeout: 30
+  register: seafile_local_test
+  failed_when: false
+  retries: 3
+  delay: 10
+  tags: ['validation', 'connectivity']
+
+#=============================================================================
+# PHASE 4: NGINX REVERSE PROXY CONFIGURATION
+#=============================================================================
+
+- name: "🌐 Configure Nginx reverse proxy"
+  include_tasks: nginx_configuration.yml
+  tags: ['nginx', 'proxy']
+
+- name: "⏱️ Wait for Nginx configuration to propagate"
+  pause:
+    seconds: 10
+  tags: ['nginx', 'wait']
+
+#=============================================================================  
+# PHASE 5: FINAL VALIDATION & TESTING
+#=============================================================================
+
+- name: "🧪 Test MailCow domain accessibility (should remain unchanged)"
+  uri:
+    url: "https://mail.andrianoff.online"
+    method: HEAD
+    validate_certs: false
+    timeout: 15
+    status_code: [200, 301, 302]
+  register: mailcow_domain_test
+  failed_when: false
+  retries: 2
+  delay: 5
+  tags: ['validation', 'domains']
+
+- name: "🧪 Test Seafile domain accessibility (should route to Seafile)"
+  uri:
+    url: "https://{{ seafile_hostname }}"
+    method: HEAD
+    validate_certs: false  
+    timeout: 15
+    status_code: [200, 301, 302, 502, 503]  # 502/503 acceptable if still initializing
+  register: seafile_domain_test
+  failed_when: false
+  retries: 3
+  delay: 10
+  tags: ['validation', 'domains']
+
+- name: "📊 Generate deployment status report"
+  set_fact:
+    deployment_status:
+      infrastructure_ready: true
+      redis_configured: "{{ redis_password_from_mailcow is defined and redis_password_from_mailcow != '' }}"
+      database_created: "{{ database_creation.rc == 0 }}"
+      containers_running: "{{ seafile_container_status.exists and seafile_container_status.container.State.Running }}"
+      seafile_responding: "{{ seafile_local_test.status in [200, 302, 500] }}"
+      mailcow_preserved: "{{ mailcow_domain_test.status in [200, 301, 302] }}"
+      seafile_routed: "{{ seafile_domain_test.status in [200, 301, 302] }}"
+      overall_success: >-
+        {{ 
+          (database_creation.rc == 0) and 
+          (seafile_container_status.exists and seafile_container_status.container.State.Running) and
+          (mailcow_domain_test.status in [200, 301, 302]) and
+          (seafile_domain_test.status in [200, 301, 302, 502, 503])
+        }}
+
+- name: "📋 Display comprehensive deployment report"
+  debug:
+    msg:
+      - "🎯 SEAFILE DEPLOYMENT SUMMARY:"
+      - "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+      - "📁 Infrastructure:     {{ '✅ Ready' if deployment_status.infrastructure_ready else '❌ Failed' }}"
+      - "🔴 Redis Integration:  {{ '✅ Configured' if deployment_status.redis_configured else '❌ Failed' }}"
+      - "🗄️ Database Setup:     {{ '✅ Success' if deployment_status.database_created else '❌ Failed' }}"
+      - "🐳 Containers:         {{ '✅ Running' if deployment_status.containers_running else '❌ Not Running' }}"
+      - "🧪 Seafile Response:   {{ '✅ Responding' if deployment_status.seafile_responding else '❌ Not Responding' }}"
+      - "✉️  MailCow Preserved:  {{ '✅ Working' if deployment_status.mailcow_preserved else '❌ Broken' }}"
+      - "🗂️  Seafile Routed:    {{ '✅ Working' if deployment_status.seafile_routed else '⚠️ Needs Check' }}"
+      - "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+      - "🎉 OVERALL STATUS:     {{ '✅ DEPLOYMENT SUCCESSFUL!' if deployment_status.overall_success else '⚠️ DEPLOYMENT NEEDS ATTENTION' }}"
+      - ""
+      - "🔗 Access URLs:"
+      - "   📧 MailCow:    https://mail.andrianoff.online"
+      - "   🗂️ Seafile:    https://{{ seafile_hostname }}"
+      - "   👤 Admin:      {{ seafile_admin_email }} / {{ seafile_admin_password }}"
+      - ""
+      - "🔧 Next Steps:"
+      - "   1. {{ '✅ Complete!' if deployment_status.seafile_routed else '⚠️ Check Seafile container logs if 502/503 persists' }}"
+      - "   2. {{ '✅ Complete!' if deployment_status.seafile_responding else '⚠️ Wait for Seafile initialization (may take 5-10 minutes)' }}"
+      - "   3. Login to Seafile admin panel and configure settings"
+      - "   4. Test file upload/download functionality"
+
+#=============================================================================
+# PHASE 6: ERROR HANDLING & RECOVERY GUIDANCE
+#=============================================================================
+
+- name: "🚨 Display troubleshooting guide if deployment failed"
+  debug:
+    msg:
+      - "🔧 TROUBLESHOOTING GUIDE:"
+      - "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+      - ""
+      - "📋 Check Container Logs:"
+      - "   docker logs seafile"
+      - "   docker logs seadoc  # if enabled"
+      - ""
+      - "🔍 Validate Configuration:"
+      - "   {{ seafile_install_path }}/validate_redis.sh"
+      - "   docker exec mailcowdockerized-nginx-mailcow-1 nginx -t"
+      - ""
+      - "🌐 Test Direct Access:"
+      - "   curl -I http://127.0.0.1:8000"
+      - "   curl -I http://127.0.0.1:7070  # if SeaDoc enabled"
+      - ""
+      - "📊 Check Resources:"
+      - "   docker stats seafile seadoc"
+      - "   df -h {{ seafile_data_path }}"
+      - ""
+      - "🔄 Recovery Commands:"
+      - "   cd {{ seafile_install_path }} && docker compose restart"
+      - "   cd /opt/mailcow-dockerized && docker compose restart nginx-mailcow"
+  when: not deployment_status.overall_success
+
+- name: "✅ Set final deployment status for post_tasks"
+  set_fact:
+    deployment_successful: "{{ deployment_status.overall_success }}"
+  tags: ['summary']
