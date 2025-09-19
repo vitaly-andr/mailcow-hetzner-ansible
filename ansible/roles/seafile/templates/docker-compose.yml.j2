@@ -70,7 +70,7 @@ services:
       
       # SeaDoc Configuration
       - ENABLE_SEADOC={{ seadoc_enabled | lower }}
-      - SEADOC_SERVER_URL=https://{{ seafile_hostname }}/seadoc-server
+      - SEADOC_SERVER_URL=https://{{ seafile_hostname }}/sdoc-server
       
       # Extensions (disabled for CE to reduce complexity)
       - ENABLE_NOTIFICATION_SERVER=false

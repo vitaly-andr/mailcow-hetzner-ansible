@@ -47,227 +47,232 @@ curl -I https://mail.andrianoff.online
 # Должен возвращать 200 OK
 ```
 
-3. **Установите необходимые переменные окружения:**
+3. **🔑 КРИТИЧЕСКИ ВАЖНО: Загрузите переменные окружения:**
 ```bash
-# Экспортируйте пароли и ключи из Bitwarden или установите вручную:
-export SEAFILE_MYSQL_DB_PASSWORD="FGdjkIsm6B5qJv"
-export JWT_PRIVATE_KEY="9NwlDji3c0LE%t*4OvkYTMQ^0ixBZRdbB23YF*fP0bUaESVcpyIpIQmwQI^F3XLG"
-export INIT_SEAFILE_ADMIN_PASSWORD="j7GNRjx2BaY8kd"
-export AWS_ACCESS_KEY_ID="IWFYQARQMCQXUTB3ETY6"  # если используете S3
-export AWS_SECRET_ACCESS_KEY="EBNUyzf9RV1TIChZLynNIJOPPfERZMaxw50xsIFF"
+# В каждой новой сессии терминала выполняйте:
+source scripts/bw-unlock.sh          # Разблокировать Bitwarden
+scripts/export-seafile-secrets.sh    # Экспортировать секреты
+source .env                          # Загрузить переменные
 ```
 
-### 🎯 **ЗАПУСК РАЗВЕРТЫВАНИЯ**
+### 🔍 **ДИАГНОСТИКА ПРОБЛЕМ**
 
-```bash
-# 1. Перейдите в директорию проекта
-cd /Users/vitaly/Development/MailCow
-
-# 2. Запустите исправленный плейбук
-ansible-playbook -i inventory.yml -e @config-existing-server.yml ansible/seafile.yml
-
-# 3. Дождитесь завершения (примерно 5-10 минут)
-# Вы увидите прогресс по фазам:
-# PHASE 1: INFRASTRUCTURE PREPARATION ✅
-# PHASE 2: DEPENDENCY VALIDATION & INTEGRATION ✅  
-# PHASE 3: CONTAINER CONFIGURATION & DEPLOYMENT ✅
-# PHASE 4: NGINX REVERSE PROXY CONFIGURATION ✅
-# PHASE 5: FINAL VALIDATION & TESTING ✅
-# PHASE 6: ERROR HANDLING & RECOVERY GUIDANCE (если нужно)
-```
-
-### ⏱️ **ОЖИДАЕМОЕ ВРЕМЯ ВЫПОЛНЕНИЯ:**
-
-- **Infrastructure** (PHASE 1): ~10 секунд
-- **Dependencies** (PHASE 2): ~30-60 секунд  
-- **Containers** (PHASE 3): ~2-5 минут (инициализация Seafile)
-- **Nginx** (PHASE 4): ~30 секунд
-- **Validation** (PHASE 5): ~30 секунд
-- **Общее время**: ~4-7 минут
-
----
-
-## 📊 ПРОВЕРКА РЕЗУЛЬТАТОВ
-
-### ✅ **УСПЕШНОЕ РАЗВЕРТЫВАНИЕ:**
-
-Вы должны увидеть финальный отчет:
-
-```
-🎉 OVERALL STATUS: ✅ DEPLOYMENT SUCCESSFUL!
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-📁 Infrastructure:     ✅ Ready
-🔴 Redis Integration:  ✅ Configured  
-🗄️ Database Setup:     ✅ Success
-🐳 Containers:         ✅ Running
-🧪 Seafile Response:   ✅ Responding
-✉️  MailCow Preserved:  ✅ Working
-🗂️  Seafile Routed:    ✅ Working
-
-🔗 Access URLs:
-   📧 MailCow:    https://mail.andrianoff.online
-   🗂️ Seafile:    https://files-sputnik.andrianoff.online  
-   👤 Admin:      admin@andrianoff.online / j7GNRjx2BaY8kd
-```
-
-### 🧪 **РУЧНАЯ ПРОВЕРКА:**
+Если развертывание не удается, используйте диагностический скрипт:
 
 ```bash
-# 1. Проверьте что контейнеры запущены
-docker ps | grep seafile
-# Должны быть: seafile, seadoc (если включен)
+# Создайте диагностический скрипт
+cat > scripts/diagnose-seafile.sh << 'EOF'
+#!/bin/bash
+echo "🔍 Seafile Deployment Diagnostic"
+echo "================================"
 
-# 2. Проверьте порты
-ss -tlnp | grep -E ':8000|:7070'
-# Должны слушать 127.0.0.1:8000, 127.0.0.1:7070
+# 1. Проверка переменных окружения
+echo "📋 1. Checking environment variables..."
+if [ -z "$BW_SESSION" ]; then
+    echo "❌ BW_SESSION not set - Run: source scripts/bw-unlock.sh"
+    MISSING_ENV=true
+else
+    echo "✅ BW_SESSION is set"
+fi
 
-# 3. Тест доменов
-curl -I https://mail.andrianoff.online
-# Ответ: 200 OK (MailCow)
+if [ ! -f ".env" ]; then
+    echo "❌ .env file not found - Run: scripts/export-seafile-secrets.sh"
+    MISSING_ENV=true
+else
+    echo "✅ .env file exists ($(wc -l < .env) lines)"
+fi
 
-curl -I https://files-sputnik.andrianoff.online  
-# Ответ: 200 OK, 302 Found или 503 (Seafile инициализируется)
+# 2. Проверка Bitwarden
+echo ""
+echo "🔐 2. Checking Bitwarden status..."
+STATUS=$(bw status 2>/dev/null | jq -r .status 2>/dev/null || echo "error")
+echo "Status: $STATUS"
+if [ "$STATUS" != "unlocked" ]; then
+    echo "❌ Bitwarden not unlocked"
+    MISSING_ENV=true
+fi
 
-# 4. Проверьте логи контейнеров
-docker logs seafile --tail=20
-docker logs seadoc --tail=20  # если включен
+# 3. Проверка MailCow зависимостей
+echo ""
+echo "🐳 3. Checking MailCow dependencies..."
+MYSQL_STATUS=$(docker inspect mailcowdockerized-mysql-mailcow-1 --format='{{.State.Status}}' 2>/dev/null || echo "not_found")
+REDIS_STATUS=$(docker inspect mailcowdockerized-redis-mailcow-1 --format='{{.State.Status}}' 2>/dev/null || echo "not_found")
+echo "MySQL container: $MYSQL_STATUS"
+echo "Redis container: $REDIS_STATUS"
+
+# 4. Проверка контейнеров Seafile
+echo ""
+echo "🐠 4. Current Seafile containers:"
+docker ps -a --filter "name=seafile" --format "table {{.Names}}\t{{.Status}}"
+
+# 5. Логи контейнеров
+echo ""
+echo "📋 5. Container logs:"
+if docker ps -a | grep -q "seafile.*"; then
+    echo "--- Seafile logs (last 10 lines) ---"
+    docker logs seafile --tail 10 2>/dev/null || echo "No seafile logs"
+fi
+
+# 6. Рекомендации
+echo ""
+echo "📊 RECOMMENDATIONS:"
+if [ "$MISSING_ENV" = "true" ]; then
+    echo "🔴 CRITICAL: Fix environment variables first!"
+    echo "   1. source scripts/bw-unlock.sh"
+    echo "   2. scripts/export-seafile-secrets.sh" 
+    echo "   3. source .env"
+fi
+
+if [ "$MYSQL_STATUS" != "running" ] || [ "$REDIS_STATUS" != "running" ]; then
+    echo "🔴 CRITICAL: MailCow dependencies not running!"
+    echo "   cd /opt/mailcow-dockerized && docker compose up -d"
+fi
+
+echo ""
+echo "🚀 Next: Clean containers and redeploy"
+echo "   docker compose down --remove-orphans"
+echo "   ansible-playbook -v -i inventory.yml -e @config-existing-server.yml ansible/seafile.yml"
+EOF
+
+chmod +x scripts/diagnose-seafile.sh
+
+# Запустите диагностику
+./scripts/diagnose-seafile.sh
 ```
 
----
+### 🔄 **БЫСТРОЕ ВОССТАНОВЛЕНИЕ ПЕРЕМЕННЫХ**
 
-## ⚠️ **ВОЗМОЖНЫЕ ПРОБЛЕМЫ И РЕШЕНИЯ**
-
-### 🚨 **PROBLEM 1:** "Redis authentication: FAILED"
 ```bash
-# ДИАГНОСТИКА:
-grep REDISPASS /opt/mailcow-dockerized/mailcow.conf
-# Проверьте что пароль не пустой
+# Создайте скрипт быстрого восстановления
+cat > scripts/restore-env.sh << 'EOF'
+#!/bin/bash
+echo "🔄 Restoring Seafile environment..."
 
-# РЕШЕНИЕ:
-cd /opt/mailcow-dockerized && docker compose restart redis-mailcow
-# Перезапустите развертывание
+# 1. Разблокировать Bitwarden
+echo "🔐 Unlocking Bitwarden..."
+source scripts/bw-unlock.sh || exit 1
+
+# 2. Экспортировать секреты
+echo "📤 Exporting secrets..."
+scripts/export-seafile-secrets.sh || exit 1
+
+# 3. Загрузить переменные
+echo "📥 Loading environment..."
+source .env
+
+# 4. Проверить критические переменные
+echo "✅ Verifying variables:"
+echo "SEAFILE_SERVER_HOSTNAME: ${SEAFILE_SERVER_HOSTNAME:-NOT_SET}"
+echo "SEAFILE_MYSQL_DB_PASSWORD: ${SEAFILE_MYSQL_DB_PASSWORD:+SET}"
+echo "INIT_SEAFILE_ADMIN_PASSWORD: ${INIT_SEAFILE_ADMIN_PASSWORD:+SET}"
+
+echo ""
+echo "✅ Environment restored! Ready for deployment."
+EOF
+
+chmod +x scripts/restore-env.sh
+
+# Используйте для быстрого восстановления
+./scripts/restore-env.sh
 ```
 
-### 🚨 **PROBLEM 2:** "Seafile container: NOT RUNNING"
-```bash
-# ДИАГНОСТИКА:
-docker logs seafile
-# Ищите ошибки подключения к базе данных или Redis
+### 📋 **ОСНОВНОЕ РАЗВЕРТЫВАНИЕ**
 
-# РЕШЕНИЕ:
+```bash
+# 1. Убедитесь что переменные загружены
+./scripts/restore-env.sh
+
+# 2. Запустите развертывание
+ansible-playbook -v -i inventory.yml -e @config-existing-server.yml ansible/seafile.yml
+
+# 3. Если есть ошибки - очистите и повторите
 cd /opt/seafile
-docker compose down
+docker compose down --remove-orphans
+cd ~/Development/MailCow
+ansible-playbook -v -i inventory.yml -e @config-existing-server.yml ansible/seafile.yml
+```
+
+---
+
+## ⚠️ **ТИПИЧНЫЕ ПРОБЛЕМЫ И РЕШЕНИЯ**
+
+### 🔴 **Проблема: "container seafile is unhealthy"**
+**Причина:** Переменные окружения не загружены после перезапуска терминала
+
+**Решение:**
+```bash
+# ВСЕГДА выполняйте перед развертыванием:
+source scripts/bw-unlock.sh
+scripts/export-seafile-secrets.sh  
+source .env
+```
+
+### 🔴 **Проблема: "dependency failed to start"**
+**Причина:** MailCow контейнеры не запущены
+
+**Решение:**
+```bash
+ssh root@157.180.72.27
+cd /opt/mailcow-dockerized
 docker compose up -d
-# Ждите 2-3 минуты для инициализации
 ```
 
-### 🚨 **PROBLEM 3:** "Both domains show MailCow"
+### 🔴 **Проблема: Redis connection refused**
+**Причина:** Неправильный пароль Redis
+
+**Решение:** Ansible автоматически извлекает пароль из `mailcow.conf`
+
+---
+
+## 🎯 **ПРОВЕРКА УСПЕШНОГО РАЗВЕРТЫВАНИЯ**
+
 ```bash
-# ДИАГНОСТИКА:
-ls -la /opt/mailcow-dockerized/data/conf/nginx/
-# Проверьте что файл 01-seafile.conf существует
+# 1. Проверьте статус контейнеров
+ssh root@157.180.72.27
+cd /opt/seafile
+docker compose ps
 
-# РЕШЕНИЕ:
-docker exec mailcowdockerized-nginx-mailcow-1 nginx -t
-docker exec mailcowdockerized-nginx-mailcow-1 nginx -s reload
-```
+# Ожидаемый результат:
+# NAME      IMAGE                              STATUS
+# seafile   seafileltd/seafile-mc:13.0-latest  Up (healthy)
+# seadoc    seafileltd/sdoc-server:2.0-latest  Up (healthy)
 
-### 🚨 **PROBLEM 4:** "502 Bad Gateway на Seafile домене"
-```bash
-# ДИАГНОСТИКА:
-curl -I http://127.0.0.1:8000
-# Проверьте прямой доступ к контейнеру
+# 2. Проверьте доступность
+curl -I https://files-sputnik.andrianoff.online
+# Должен возвращать 200 OK
 
-# РЕШЕНИЕ:
-# Это нормально в первые 5-10 минут после запуска
-# Seafile инициализируется и настраивает базу данных
-# Подождите и повторите тест
+# 3. Проверьте логи
+docker logs seafile --tail 20
 ```
 
 ---
 
-## 🎯 **ФИНАЛЬНАЯ ПРОВЕРКА ФУНКЦИОНАЛЬНОСТИ**
+## 🔧 **ВАЖНЫЕ ЗАМЕТКИ**
 
-После успешного развертывания:
+### 💡 **Переменные окружения**
+- **КРИТИЧЕСКИ ВАЖНО:** Переменные окружения пропадают при перезапуске терминала
+- **ВСЕГДА** загружайте их заново: `./scripts/restore-env.sh`
+- Проверяйте статус Bitwarden: `bw status`
 
-### 1. **Вход в Seafile Admin**
-- URL: `https://files-sputnik.andrianoff.online`  
-- Email: `admin@andrianoff.online`
-- Password: `j7GNRjx2BaY8kd`
+### 🐳 **Docker контейнеры**
+- Seafile использует healthcheck с 120s start_period
+- При ошибках всегда очищайте: `docker compose down --remove-orphans`
+- Логи помогают диагностировать: `docker logs seafile`
 
-### 2. **Проверьте основные функции:**
-- ✅ Вход в систему
-- ✅ Создание библиотеки  
-- ✅ Загрузка файла
-- ✅ Создание пользователя
-- ✅ Настройки системы
-
-### 3. **Проверьте интеграцию:**
-- ✅ MailCow работает: `https://mail.andrianoff.online`
-- ✅ Seafile работает: `https://files-sputnik.andrianoff.online`
-- ✅ SSL сертификаты валидны для обоих доменов
-- ✅ Логи без критических ошибок
+### 🌐 **Сеть**
+- Seafile подключается к сети MailCow: `mailcowdockerized_mailcow-network`
+- Использует полные имена контейнеров: `mailcowdockerized-mysql-mailcow-1`
+- Порты привязаны к localhost: `127.0.0.1:8000:80`
 
 ---
 
-## 🔧 **ДОПОЛНИТЕЛЬНЫЕ КОМАНДЫ**
-
-### Полезные команды для администрирования:
+## 🚀 **ФИНАЛЬНАЯ КОМАНДА РАЗВЕРТЫВАНИЯ**
 
 ```bash
-# Перезапуск только Seafile
-cd /opt/seafile && docker compose restart
-
-# Перезапуск только Nginx  
-cd /opt/mailcow-dockerized && docker compose restart nginx-mailcow
-
-# Просмотр логов
-docker logs seafile -f
-docker logs mailcowdockerized-nginx-mailcow-1 -f
-
-# Проверка ресурсов
-docker stats seafile seadoc
-df -h /opt/seafile/data
-
-# Валидация Redis подключения
-/opt/seafile/validate_redis.sh
+# Полная последовательность для гарантированного успеха:
+cd ~/Development/MailCow
+./scripts/restore-env.sh
+ansible-playbook -v -i inventory.yml -e @config-existing-server.yml ansible/seafile.yml
 ```
 
-### Селективное выполнение фаз:
-
-```bash
-# Только Redis интеграция
-ansible-playbook ... --tags redis,integration
-
-# Только Nginx конфигурация
-ansible-playbook ... --tags nginx,proxy
-
-# Только валидация
-ansible-playbook ... --tags validation
-```
-
----
-
-## 📈 **СЛЕДУЮЩИЕ ШАГИ ПОСЛЕ РАЗВЕРТЫВАНИЯ**
-
-1. **Настройка S3 Storage** (опционально)
-2. **Настройка SMTP для уведомлений**  
-3. **Создание пользователей и групп**
-4. **Настройка политик безопасности**
-5. **Настройка резервного копирования**
-6. **Мониторинг производительности**
-
----
-
-## 🎉 **ЗАКЛЮЧЕНИЕ**
-
-После выполнения всех исправлений:
-
-✅ **MailCow** работает без изменений на `mail.andrianoff.online`  
-✅ **Seafile** корректно работает на `files-sputnik.andrianoff.online`  
-✅ **SSL** сертификаты настроены для обоих доменов  
-✅ **Redis/MySQL** интеграция работает правильно  
-✅ **Docker** контейнеры запускаются в правильной последовательности  
-✅ **Nginx** корректно маршрутизирует запросы  
-
-**Решение готово к продуктивному использованию! 🎯**
+**Результат:** Seafile доступен на `https://files-sputnik.andrianoff.online` 🎉

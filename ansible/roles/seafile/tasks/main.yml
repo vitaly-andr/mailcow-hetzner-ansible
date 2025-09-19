@@ -268,3 +268,59 @@
   set_fact:
     deployment_successful: "{{ deployment_status.overall_success }}"
   tags: ['summary']
+
+- name: "🧹 Clean old Nginx configuration backups (older than 1 day)"
+  find:
+    paths: /opt/mailcow-dockerized/data/conf/nginx/
+    patterns: "*.backup*"
+    age: "1d"
+    file_type: file
+  register: old_backups
+  become: true
+  tags: ['cleanup', 'diagnostic']
+
+- name: "🗑️ Remove old backup files"
+  file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ old_backups.files }}"
+  become: true
+  when: old_backups.files | length > 0
+  tags: ['cleanup', 'diagnostic']
+
+- name: "📊 Display cleanup results"
+  debug:
+    msg: 
+      - "🧹 Cleanup completed!"
+      - "📁 Removed {{ old_backups.files | length }} old backup files"
+      - "💾 Freed up space from files older than 1 day"
+  when: old_backups.files | length > 0
+  tags: ['cleanup', 'diagnostic']
+
+- name: "✅ No cleanup needed"
+  debug:
+    msg: "🧹 No old backup files found (older than 1 day)"
+  when: old_backups.files | length == 0
+  tags: ['cleanup', 'diagnostic']
+
+- name: "🔍 Deploy SeaDoc diagnostic script"
+  template:
+    src: diagnose-seadoc.sh.j2
+    dest: /usr/local/bin/diagnose-seadoc.sh
+    mode: '0755'
+    owner: root
+    group: root
+  become: true
+  tags: ['diagnostic']
+
+- name: "🧪 Run SeaDoc diagnostic"
+  shell: /usr/local/bin/diagnose-seadoc.sh
+  register: seadoc_diagnostic
+  become: true
+  tags: ['diagnostic', 'never']  # Запускается только с --tags diagnostic
+
+- name: "📋 Display SeaDoc diagnostic results"
+  debug:
+    msg: "{{ seadoc_diagnostic.stdout_lines }}"
+  when: seadoc_diagnostic is defined
+  tags: ['diagnostic', 'never']
