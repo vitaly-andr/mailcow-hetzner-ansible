@@ -113,41 +113,165 @@ docker-compose exec borgmatic-mailcow borgmatic init --encryption repokey-blake2
 - Упрощенное обслуживание
 - Возможность запуска без влияния на MailCow
 
-### Phase 2: Database Setup
-1. **Connect to MailCow MariaDB**
-   ```bash
-   # Access MailCow MariaDB container
-   docker exec -it mailcow-mysql-1 mysql -u root -p
-   ```
-!!!Но это все нужно в плейбуке делать!!!
-**ОТВЕТ:** Абсолютно верно! Используем `community.mysql.mysql_db` и `community.mysql.mysql_user` модули.
-!!!!не понял твой ответ!!!!
-**ОТВЕТ:** Поясняю! В Ansible есть специальные модули для работы с MySQL:
-```yaml
-- name: Create Seafile databases
-  community.mysql.mysql_db:
-    name: "{{ item }}"
-    state: present
-    encoding: utf8mb4
-    collation: utf8mb4_unicode_ci
-    login_host: "{{ mailcow_mysql_host }}"
-    login_user: root
-    login_password: "{{ mysql_root_password }}"
-  loop:
-    - seafile
-    - seahub
-    - ccnet
+## 📋 ОФИЦИАЛЬНАЯ ДОКУМЕНТАЦИЯ SEAFILE CE 13.0
 
-- name: Create Seafile MySQL user
-  community.mysql.mysql_user:
-    name: seafile
-    password: "{{ seafile_db_password }}"
-    priv: "seafile.*:ALL/seahub.*:ALL/ccnet.*:ALL"
-    host: "%"
-    login_host: "{{ mailcow_mysql_host }}"
-    login_user: root
-    login_password: "{{ mysql_root_password }}"
+### Ключевые ссылки:
+- [Setup CE by Docker](https://manual.seafile.com/13.0/setup/setup_ce_by_docker/)
+- [Existing MySQL Server](https://manual.seafile.com/13.0/setup/setup_with_an_existing_mysql_server/)  
+- [Other Reverse Proxy](https://manual.seafile.com/13.0/setup/use_other_reverse_proxy/)
+- [S3 Backend](https://manual.seafile.com/13.0/setup/setup_with_s3/)
+
+### ОФИЦИАЛЬНЫЕ ФАЙЛЫ:
+```bash
+wget -O .env https://manual.seafile.com/13.0/repo/docker/ce/env
+wget https://manual.seafile.com/13.0/repo/docker/ce/seafile-server.yml
+wget https://manual.seafile.com/13.0/repo/docker/seadoc.yml
+wget https://manual.seafile.com/13.0/repo/docker/caddy.yml
 ```
+
+## 🔧 АДАПТАЦИЯ ДЛЯ MAILCOW
+
+### 1. MySQL Configuration (External MySQL)
+**По документации:** Удалить весь сервис `db` из `seafile-server.yml`
+```yaml
+# УДАЛИТЬ:
+#db:
+#  image: mariadb:10.11
+#  container_name: seafile-mysql
+#  ...
+```
+
+**Настроить .env для MailCow MySQL:**
+```bash
+SEAFILE_MYSQL_DB_HOST=mysql-mailcow
+SEAFILE_MYSQL_DB_PORT=3306
+INIT_SEAFILE_MYSQL_ROOT_PASSWORD=<from_mailcow.conf_DBROOT>
+SEAFILE_MYSQL_DB_USER=seafile
+SEAFILE_MYSQL_DB_PASSWORD=<from_bitwarden>
+```
+
+### 2. Redis Configuration (External Redis)
+**По документации:** Удалить весь сервис `redis` из `seafile-server.yml`
+```yaml
+# УДАЛИТЬ:
+#redis:
+#  image: redis
+#  container_name: seafile-redis
+#  ...
+```
+
+**Настроить .env для MailCow Redis:**
+```bash
+CACHE_PROVIDER=redis
+REDIS_HOST=redis-mailcow
+REDIS_PORT=6379
+REDIS_PASSWORD=  # MailCow Redis без пароля
+```
+
+### 3. Reverse Proxy Configuration (Nginx вместо Caddy)
+**По документации:** Удалить `caddy.yml` из `COMPOSE_FILE`
+```bash
+COMPOSE_FILE='seafile-server.yml,seadoc.yml'  # БЕЗ caddy.yml
+```
+
+**Добавить ports для Nginx:**
+```yaml
+services:
+  seafile:
+    ports:
+      - "8000:80"    # Seafile web interface
+      - "8082:8082"  # Seafile fileserver
+  
+  seadoc:
+    ports:
+      - "7070:80"    # SeaDoc server
+```
+
+**Удалить все Caddy labels:**
+```yaml
+# УДАЛИТЬ все labels:
+# labels:
+#   caddy: ...
+#   caddy.reverse_proxy: ...
+```
+
+### 4. Network Configuration
+**Подключить к сети MailCow:**
+```yaml
+networks:
+  seafile-net:
+    external: true
+    name: mailcowdockerized_mailcow-network
+```
+
+## 🔧 ANSIBLE АВТОМАТИЗАЦИЯ
+
+### ОФИЦИАЛЬНЫЕ ПЕРЕМЕННЫЕ ОКРУЖЕНИЯ (.env)
+
+**Из официального .env файла:**
+```bash
+#################################
+# Docker compose configurations #
+#################################
+COMPOSE_FILE='seafile-server.yml,seadoc.yml'  # БЕЗ caddy.yml для Nginx
+COMPOSE_PATH_SEPARATOR=','
+
+## Images
+SEAFILE_IMAGE=seafileltd/seafile-mc:13.0-latest
+SEADOC_IMAGE=seafileltd/sdoc-server:2.0-latest
+
+## Persistent Storage
+SEAFILE_VOLUME=/opt/seafile/data
+SEADOC_VOLUME=/opt/seafile/seadoc
+
+#################################
+#      Startup parameters       #
+#################################
+SEAFILE_SERVER_HOSTNAME=files-sputnik.andrianoff.online
+SEAFILE_SERVER_PROTOCOL=https
+TIME_ZONE=Europe/Moscow
+JWT_PRIVATE_KEY=<32+ символов>
+
+#####################################
+# MailCow Integration Configuration #
+#####################################
+
+## Database (MailCow MySQL)
+SEAFILE_MYSQL_DB_HOST=mysql-mailcow
+SEAFILE_MYSQL_DB_USER=seafile
+SEAFILE_MYSQL_DB_PASSWORD=<from_bitwarden>
+SEAFILE_MYSQL_DB_CCNET_DB_NAME=ccnet_db
+SEAFILE_MYSQL_DB_SEAFILE_DB_NAME=seafile_db
+SEAFILE_MYSQL_DB_SEAHUB_DB_NAME=seahub_db
+
+## Cache (MailCow Redis)
+CACHE_PROVIDER=redis
+REDIS_HOST=redis-mailcow
+REDIS_PORT=6379
+REDIS_PASSWORD=  # MailCow Redis без пароля
+
+######################################
+#        Initial variables           #
+# (Only valid in first-time startup) #
+######################################
+INIT_SEAFILE_MYSQL_ROOT_PASSWORD=<from_mailcow.conf>
+INIT_SEAFILE_ADMIN_EMAIL=admin@andrianoff.online
+INIT_SEAFILE_ADMIN_PASSWORD=<from_bitwarden>
+
+############################################
+# Extensions Configuration                #
+############################################
+## SeaDoc service
+ENABLE_SEADOC=true
+
+## Notification (Community Edition)
+ENABLE_NOTIFICATION_SERVER=false  # Недоступно в CE
+
+## Metadata server (Community Edition)  
+MD_FILE_COUNT_LIMIT=100000  # Может не работать в CE
+```
+
+### Ansible автоматизация с правильными модулями:
 
 2. **Create Seafile Databases**
    ```sql

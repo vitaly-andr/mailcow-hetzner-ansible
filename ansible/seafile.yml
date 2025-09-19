@@ -1,0 +1,20 @@
+---
+# Seafile CE 13.0 Deployment Playbook
+# Deploy Seafile on existing server with MailCow
+
+- name: Deploy Seafile Community Edition 13.0
+  hosts: mail.andrianoff.online
+  become: true
+  gather_facts: true
+  
+  roles:
+    - seafile
+  
+  # УДАЛИТЬ ВСЮ СЕКЦИЮ post_tasks ИЛИ ЗАМЕНИТЬ НА:
+  post_tasks:
+    - name: Final deployment result
+      debug:
+        msg:
+          - "{{ '🎉 Seafile deployment SUCCESSFUL!' if deployment_successful else '❌ Seafile deployment FAILED!' }}"
+          - "🔗 URL: https://{{ seafile_hostname }}"
+          - "👤 Admin: {{ seafile_admin_email }} / {{ seafile_admin_password }}"
