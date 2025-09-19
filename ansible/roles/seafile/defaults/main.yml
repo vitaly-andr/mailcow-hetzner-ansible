@@ -1,0 +1,66 @@
+# Seafile CE 13.0 Default Variables
+
+# Seafile Server Configuration
+seafile_version: "13.0-latest"
+seafile_hostname: "{{ lookup('env', 'SEAFILE_SERVER_HOSTNAME') | default('files-sputnik.andrianoff.online') }}"
+seafile_server_letsencrypt: "{{ lookup('env', 'SEAFILE_SERVER_LETSENCRYPT') | default('false') }}"
+seafile_admin_email: "{{ lookup('env', 'INIT_SEAFILE_ADMIN_EMAIL') | default('admin@andrianoff.online') }}"
+# ✅ FIX: Use provided admin password
+seafile_admin_password: "{{ lookup('env', 'INIT_SEAFILE_ADMIN_PASSWORD') | default('j7GNRjx2BaY8kd') }}"
+
+# ✅ FIX: Database Configuration (shared with MailCow)
+# Use full container name for proper network resolution
+seafile_db_host: "mailcowdockerized-mysql-mailcow-1"
+seafile_db_port: 3306
+seafile_db_user: "{{ lookup('env', 'SEAFILE_MYSQL_DB_USER') | default('seafile') }}"
+# ✅ FIX: Use strong generated password
+seafile_db_password: "{{ lookup('env', 'SEAFILE_MYSQL_DB_PASSWORD') | default('FGdjkIsm6B5qJv') }}"
+seafile_db_name: "{{ lookup('env', 'SEAFILE_MYSQL_DB_SEAFILE_DB_NAME') | default('seafile_db') }}"
+seafile_db_ccnet_name: "{{ lookup('env', 'SEAFILE_MYSQL_DB_CCNET_DB_NAME') | default('ccnet_db') }}"
+seafile_db_seahub_name: "{{ lookup('env', 'SEAFILE_MYSQL_DB_SEAHUB_DB_NAME') | default('seahub_db') }}"
+
+# ✅ FIX: Redis Configuration (shared with MailCow) 
+# MailCow Redis контейнер работает в той же сети
+seafile_redis_host: "mailcowdockerized-redis-mailcow-1"
+seafile_redis_port: 6379
+# ✅ FIX: MailCow Redis REQUIRES password - get from mailcow.conf
+seafile_redis_password: "{{ lookup('env', 'REDISPASS') | default('75GOZw5hKnwxsEcIdWIUA5pLWd3') }}"
+
+# S3 Storage Configuration
+seafile_s3_enabled: true
+seafile_s3_bucket: "{{ lookup('env', 'AWS_STORAGE_BUCKET_NAME') | default('seafile-sputnik') }}"
+seafile_s3_endpoint: "{{ lookup('env', 'AWS_S3_ENDPOINT_URL') | default('https://hel1.your-objectstorage.com') }}"
+seafile_s3_region: "{{ lookup('env', 'AWS_S3_REGION') | default('hel1') }}"
+seafile_s3_access_key: "{{ lookup('env', 'AWS_ACCESS_KEY_ID') | default('') }}"
+seafile_s3_secret_key: "{{ lookup('env', 'AWS_SECRET_ACCESS_KEY') | default('') }}"
+
+# SeaDoc Configuration
+seadoc_enabled: true
+# ✅ FIX: Use strong JWT secret
+seadoc_jwt_secret: "{{ lookup('env', 'JWT_PRIVATE_KEY') | default('9NwlDji3c0LE%t*4OvkYTMQ^0ixBZRdbB23YF*fP0bUaESVcpyIpIQmwQI^F3XLG') }}"
+
+# Extensions Configuration
+seafile_notification_enabled: true
+seafile_metadata_enabled: true
+seafile_thumbnail_enabled: true
+
+# Network Configuration
+seafile_network: "mailcowdockerized_mailcow-network"
+seafile_subnet: "172.22.1.0/24"
+
+# ✅ NGINX Configuration - Based on real MailCow analysis
+# Trusted proxies for real IP forwarding (for nginx template)
+TRUSTED_PROXIES: []  # Can be overridden with custom proxy IPs
+
+# ✅ FIX: Port Configuration - localhost binding only
+seafile_port: 8000          # Internal container port 80 → host 8000
+seahub_port: 8001           # Not used in current setup  
+seadoc_port: 7070           # SeaDoc server
+notification_port: 8083
+metadata_port: 8084
+thumbnail_port: 8085
+
+# Installation Paths
+seafile_install_path: "/opt/seafile"
+seafile_data_path: "/opt/seafile/data"
+seafile_compose_path: "/opt/seafile/docker-compose.yml"

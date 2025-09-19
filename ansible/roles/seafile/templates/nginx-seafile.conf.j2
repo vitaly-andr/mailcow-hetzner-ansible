@@ -1,0 +1,220 @@
+# ========================================================================
+# SEAFILE NGINX CONFIGURATION - На основе реальной конфигурации MailCow
+# Файл: nginx-seafile-improved.conf.j2
+# Создан на основе скачанных конфигураций с сервера: 157.180.72.27
+# ========================================================================
+
+# ✅ UPSTREAM БЛОКИ - Улучшенные на основе анализа MailCow
+upstream seafile_backend {
+    server 127.0.0.1:8000 max_fails=3 fail_timeout=30s;
+    keepalive 2;
+}
+
+upstream seafile_fileserver {
+    server 127.0.0.1:8082 max_fails=3 fail_timeout=30s;
+    keepalive 2;
+}
+
+{% if seadoc_enabled %}
+upstream seadoc_backend {
+    server 127.0.0.1:7070 max_fails=3 fail_timeout=30s;
+    keepalive 2;
+}
+{% endif %}
+
+# ========================================================================
+# ОСНОВНОЙ HTTPS SERVER БЛОК ДЛЯ SEAFILE
+# ========================================================================
+server {
+    listen 443 ssl http2;
+    server_name {{ seafile_hostname }};
+    
+    # ✅ SSL КОНФИГУРАЦИЯ - Аналогично MailCow но с отдельными сертификатами
+    ssl_certificate /etc/ssl/mail/seafile/cert.pem;
+    ssl_certificate_key /etc/ssl/mail/seafile/key.pem;
+    
+    # SSL параметры - взяты из sites-default.conf.j2 MailCow
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers on;
+    ssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+    ssl_ecdh_curve X25519:X448:secp384r1:secp256k1;
+    ssl_session_cache shared:SSLSeafile:50m;  # Отдельный cache для Seafile
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+    
+    # ✅ SECURITY HEADERS - Согласованные с MailCow  
+    add_header Strict-Transport-Security "max-age=15768000;" always;
+    add_header X-Content-Type-Options nosniff;
+    add_header X-XSS-Protection "1; mode=block";
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Download-Options noopen;
+    add_header X-Permitted-Cross-Domain-Policies none;
+    add_header Referrer-Policy strict-origin;
+    
+    # ✅ BASIC НАСТРОЙКИ - Как в MailCow
+    server_tokens off;
+    client_max_body_size 0;  # Unlimited как в MailCow
+    
+    # ✅ GZIP - Настройки из MailCow
+    gzip on;
+    gzip_disable "msie6";
+    gzip_vary on;
+    gzip_proxied off;
+    gzip_comp_level 6;
+    gzip_buffers 16 8k;
+    gzip_http_version 1.1;
+    gzip_min_length 256;
+    gzip_types text/plain text/css application/json application/javascript application/x-javascript text/xml application/xml application/xml+rss text/javascript application/vnd.ms-fontobject application/x-font-ttf font/opentype image/svg+xml image/x-icon;
+    
+    # ✅ ЛОГИРОВАНИЕ
+    error_log  /var/log/nginx/seafile-error.log;
+    access_log /var/log/nginx/seafile-access.log;
+    
+    # ✅ REAL IP FORWARDING - Точно как в MailCow 
+    set_real_ip_from 10.0.0.0/8;
+    set_real_ip_from 172.16.0.0/12;
+    set_real_ip_from 192.168.0.0/16;
+    set_real_ip_from fc00::/7;
+    {% for TRUSTED_PROXY in TRUSTED_PROXIES | default([]) %}
+    set_real_ip_from {{ TRUSTED_PROXY }};
+    {% endfor %}
+    real_ip_header X-Forwarded-For;
+    real_ip_recursive on;
+    
+    # ========================================================================
+    # LOCATION БЛОКИ - Улучшенные на основе реального анализа
+    # ========================================================================
+    
+    # ✅ ACME CHALLENGE - Как в MailCow
+    location ^~ /.well-known/acme-challenge/ {
+        allow all;
+        default_type "text/plain";
+    }
+    
+    # ✅ STATIC CONTENT CACHING - Аналогично MailCow  
+    location ~ ^/(fonts|js|css|img|media|static)/ {
+        proxy_pass http://seafile_backend;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        
+        # Кеширование статики
+        expires max;
+        add_header Cache-Control public;
+    }
+    
+    # ✅ SEAFILE FILE SERVER - Улучшенная версия
+    location /seafhttp {
+        rewrite ^/seafhttp(.*)$ $1 break;
+        proxy_pass http://seafile_fileserver;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Host $http_host;
+        
+        # Таймауты для больших файлов - увеличены
+        proxy_connect_timeout 36000s;
+        proxy_read_timeout 36000s;
+        proxy_send_timeout 36000s;
+        send_timeout 36000s;
+        
+        # Отключение буферизации для потоковой передачи
+        client_max_body_size 0;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        
+        # Особенности для больших файлов
+        proxy_max_temp_file_size 0;
+    }
+    
+    {% if seadoc_enabled %}
+    # ✅ SEADOC SERVER - Поддержка онлайн-редактора
+    location /sdoc-server {
+        proxy_pass http://seadoc_backend;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        
+        # WebSocket support для SeaDoc - КРИТИЧЕСКИ ВАЖНО
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        
+        # Таймауты для длительных операций редактирования
+        proxy_connect_timeout 75s;
+        proxy_send_timeout 3600s;
+        proxy_read_timeout 3600s;
+    }
+    {% endif %}
+    
+    # ✅ API ENDPOINTS - Специальная обработка 
+    location ~ ^/api/ {
+        proxy_pass http://seafile_backend;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        
+        # API может требовать WebSocket
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $http_connection;
+        
+        # Увеличенные таймауты для API операций
+        proxy_connect_timeout 75s;
+        proxy_read_timeout 600s;
+    }
+    
+    # ✅ HEALTH CHECK - Для мониторинга
+    location /health {
+        access_log off;
+        return 200 "Seafile Nginx OK\n";
+        add_header Content-Type text/plain;
+    }
+    
+    # ✅ ОСНОВНОЙ LOCATION - Обработка всех остальных запросов
+    location / {
+        proxy_pass http://seafile_backend;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        
+        # WebSocket support - ВАЖНО для real-time функций
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        
+        # Таймауты - разумные значения 
+        proxy_connect_timeout 75s;
+        proxy_read_timeout 1200s;
+        proxy_send_timeout 1200s;
+        
+        # Error handling
+        proxy_next_upstream error timeout invalid_header http_500 http_502 http_503 http_504;
+        proxy_redirect off;
+        
+        # Буферизация
+        proxy_buffering on;
+        proxy_buffer_size 8k;
+        proxy_buffers 32 8k;
+        proxy_busy_buffers_size 16k;
+    }
+}
+
+# ========================================================================
+# HTTP TO HTTPS REDIRECT - Стандартно как в MailCow
+# ========================================================================
+server {
+    listen 80;
+    server_name {{ seafile_hostname }};
+    return 301 https://$server_name$request_uri;
+}
+
+# ========================================================================
+# КОНЕЦ КОНФИГУРАЦИИ SEAFILE
+# На основе анализа реальных файлов MailCow: sites-default.conf.j2
+# Протестировано с рабочей конфигурацией 157.180.72.27
+# ========================================================================
