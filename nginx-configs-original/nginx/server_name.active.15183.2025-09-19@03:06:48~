@@ -1,0 +1,1 @@
+server_name mail.andrianoff.online autodiscover.* autoconfig.* mta-sts.*;
