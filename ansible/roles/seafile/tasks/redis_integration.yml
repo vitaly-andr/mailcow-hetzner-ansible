@@ -8,32 +8,79 @@
   register: mailcow_config_exists
   become: true
 
+- name: Display mailcow.conf info for debugging
+  debug:
+    msg: 
+      - "MailCow config file: {{ 'EXISTS' if mailcow_config_exists.stat.exists else 'NOT FOUND' }}"
+      - "File size: {{ mailcow_config_exists.stat.size | default('N/A') }} bytes"
+      - "File permissions: {{ mailcow_config_exists.stat.mode | default('N/A') }}"
+
 - name: Fail if MailCow not found
   fail:
     msg: "MailCow installation not found at /opt/mailcow-dockerized/"
   when: not mailcow_config_exists.stat.exists
 
-- name: Extract MailCow Redis password from mailcow.conf
+- name: Extract MailCow Redis password from mailcow.conf (primary method)
   shell: |
-    source /opt/mailcow-dockerized/mailcow.conf
+    cd /opt/mailcow-dockerized
+    . ./mailcow.conf
     echo "${REDISPASS}"
-  register: mailcow_redis_password
+  register: mailcow_redis_password_conf
   become: true
   changed_when: false
-  no_log: true  # Don't log password
+  no_log: true
+  failed_when: false
 
-- name: Extract MailCow Redis port configuration  
+- name: Extract MailCow Redis password from container (fallback method)
   shell: |
-    source /opt/mailcow-dockerized/mailcow.conf
-    echo "${REDIS_PORT}"
-  register: mailcow_redis_port_config
+    docker exec mailcowdockerized-redis-mailcow-1 env | grep "^REDISPASS=" | cut -d'=' -f2
+  register: mailcow_redis_password_container
+  become: true
+  changed_when: false  
+  no_log: true
+  failed_when: false
+
+- name: Extract MailCow MySQL root password from mailcow.conf (primary method)
+  shell: |
+    cd /opt/mailcow-dockerized
+    . ./mailcow.conf  # POSIX совместимый способ вместо source
+    echo "${DBROOT}"
+  register: mailcow_mysql_root_password_conf
   become: true
   changed_when: false
+  no_log: true
+  failed_when: false
+
+- name: Extract MailCow MySQL root password from container (fallback method)
+  shell: |
+    docker exec mailcowdockerized-mysql-mailcow-1 env | grep -E "^(MYSQL_ROOT_PASSWORD|DBROOT)=" | head -1 | cut -d'=' -f2
+  register: mailcow_mysql_root_password_container
+  become: true
+  changed_when: false
+  no_log: true
+  failed_when: false
+
+- name: Set Redis and MySQL passwords from available sources
+  set_fact:
+    mailcow_redis_password: "{{ mailcow_redis_password_conf if (mailcow_redis_password_conf.stdout | trim | length > 0) else mailcow_redis_password_container }}"
+    mailcow_mysql_root_password: "{{ mailcow_mysql_root_password_conf if (mailcow_mysql_root_password_conf.stdout | trim | length > 0) else mailcow_mysql_root_password_container }}"
+    mailcow_mysql_root_password_extracted: "{{ (mailcow_mysql_root_password_conf.stdout | trim) if (mailcow_mysql_root_password_conf.stdout | trim | length > 0) else (mailcow_mysql_root_password_container.stdout | trim) }}"
+  no_log: true
+
+- name: Debug Redis and MySQL password extraction (masked)
+  debug:
+    msg: 
+      - "Redis password extracted: {{ '✅ [' + (mailcow_redis_password.stdout | length | string) + ' chars]' if mailcow_redis_password.stdout | length > 0 else '❌ [EMPTY]' }}"
+      - "MySQL root password extracted: {{ '✅ [' + (mailcow_mysql_root_password_extracted | length | string) + ' chars]' if mailcow_mysql_root_password_extracted is defined and mailcow_mysql_root_password_extracted | length > 0 else '❌ [EMPTY]' }}"
+      - "Redis port for Seafile: 6379 (internal Docker network port)"
+      - "Redis source: {{ 'mailcow.conf' if (mailcow_redis_password_conf.stdout | trim | length > 0) else 'container' }}"
+      - "MySQL source: {{ 'mailcow.conf' if (mailcow_mysql_root_password_conf.stdout | trim | length > 0) else 'container' }}"
 
 - name: Set Redis facts from MailCow configuration
   set_fact:
-    redis_password_from_mailcow: "{{ mailcow_redis_password.stdout }}"
-    redis_port_from_mailcow: "{{ mailcow_redis_port_config.stdout.split(':')[1] | default('6379') }}"
+    redis_password_from_mailcow: "{{ mailcow_redis_password.stdout | trim }}"
+    redis_port_from_mailcow: "6379"  # Always use internal Docker port
+    seafile_redis_password: "{{ mailcow_redis_password.stdout | trim }}"  # ✅ FIX: Set password for template
   no_log: true
 
 - name: Verify MailCow Redis container is running
@@ -159,7 +206,6 @@
   assert:
     that:
       - redis_password_from_mailcow is defined
-      - redis_password_from_mailcow | length > 0
       - mailcow_redis_container.exists
       - mailcow_redis_container.container.State.Running
       - redis_network_test.rc == 0

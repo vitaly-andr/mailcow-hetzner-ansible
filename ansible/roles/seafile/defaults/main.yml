@@ -26,13 +26,13 @@ seafile_redis_port: 6379
 # ✅ FIX: MailCow Redis REQUIRES password - get from mailcow.conf
 seafile_redis_password: "{{ lookup('env', 'REDISPASS') | default('75GOZw5hKnwxsEcIdWIUA5pLWd3') }}"
 
-# S3 Storage Configuration
-seafile_s3_enabled: true
-seafile_s3_bucket: "{{ lookup('env', 'AWS_STORAGE_BUCKET_NAME') | default('seafile-sputnik') }}"
-seafile_s3_endpoint: "{{ lookup('env', 'AWS_S3_ENDPOINT_URL') | default('https://hel1.your-objectstorage.com') }}"
-seafile_s3_region: "{{ lookup('env', 'AWS_S3_REGION') | default('hel1') }}"
-seafile_s3_access_key: "{{ lookup('env', 'AWS_ACCESS_KEY_ID') | default('') }}"
-seafile_s3_secret_key: "{{ lookup('env', 'AWS_SECRET_ACCESS_KEY') | default('') }}"
+# S3 Storage Configuration - Using official Seafile variable names
+seafile_s3_enabled: true  # S3 enabled with boto3 installation in Docker Compose  
+seafile_s3_bucket: "{{ lookup('env', 'S3_COMMIT_BUCKET') | default('seafile-sputnik') }}"
+seafile_s3_endpoint: "{{ lookup('env', 'S3_HOST') | default('hel1.your-objectstorage.com') }}"
+seafile_s3_region: "{{ lookup('env', 'S3_AWS_REGION') | default('hel1') }}"
+seafile_s3_access_key: "{{ lookup('env', 'S3_KEY_ID') | default('') }}"
+seafile_s3_secret_key: "{{ lookup('env', 'S3_SECRET_KEY') | default('') }}"
 
 # SeaDoc Configuration
 seadoc_enabled: true
@@ -49,8 +49,7 @@ seafile_network: "mailcowdockerized_mailcow-network"
 seafile_subnet: "172.22.1.0/24"
 
 # ✅ NGINX Configuration - Based on real MailCow analysis
-# Trusted proxies for real IP forwarding (for nginx template)
-TRUSTED_PROXIES: []  # Can be overridden with custom proxy IPs
+# No dynamic trusted proxies needed - using standard local networks
 
 # ✅ FIX: Port Configuration - localhost binding only
 seafile_port: 8000          # Internal container port 80 → host 8000

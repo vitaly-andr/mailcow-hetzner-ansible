@@ -51,9 +51,6 @@
     owner: root
     group: root
   become: true
-  vars:
-    # Pass variables to template compatible with MailCow structure
-    TRUSTED_PROXIES: "{{ TRUSTED_PROXIES | default([]) }}"
   notify: restart nginx-mailcow
 
 - name: Check current server_name.active content
@@ -91,7 +88,7 @@
 
 - name: Create directory for Seafile SSL certificates if not exists
   file:
-    path: /opt/mailcow-dockerized/data/assets/ssl/mail/seafile
+    path: /opt/mailcow-dockerized/data/assets/ssl/seafile
     state: directory
     mode: '0755'
     owner: root
@@ -121,20 +118,59 @@
       -d {{ seafile_hostname }}
     
     # Copy to MailCow SSL directory  
-    mkdir -p /opt/mailcow-dockerized/data/assets/ssl/mail/seafile
+    mkdir -p /opt/mailcow-dockerized/data/assets/ssl/seafile
     cp /etc/letsencrypt/live/{{ seafile_hostname }}/fullchain.pem \
-       /opt/mailcow-dockerized/data/assets/ssl/mail/seafile/cert.pem
+       /opt/mailcow-dockerized/data/assets/ssl/seafile/cert.pem
     cp /etc/letsencrypt/live/{{ seafile_hostname }}/privkey.pem \
-       /opt/mailcow-dockerized/data/assets/ssl/mail/seafile/key.pem
+       /opt/mailcow-dockerized/data/assets/ssl/seafile/key.pem
     
     # Set proper permissions
-    chmod 644 /opt/mailcow-dockerized/data/assets/ssl/mail/seafile/cert.pem
-    chmod 600 /opt/mailcow-dockerized/data/assets/ssl/mail/seafile/key.pem
+    chmod 644 /opt/mailcow-dockerized/data/assets/ssl/seafile/cert.pem
+    chmod 600 /opt/mailcow-dockerized/data/assets/ssl/seafile/key.pem
+    chown root:root /opt/mailcow-dockerized/data/assets/ssl/seafile/cert.pem
+    chown root:root /opt/mailcow-dockerized/data/assets/ssl/seafile/key.pem
     
-    # Restart nginx
-    docker compose up -d nginx-mailcow
+    # Verify certificate was copied correctly
+    echo "=== SSL Certificate Verification ==="
+    ls -la /opt/mailcow-dockerized/data/assets/ssl/seafile/
+    echo "Certificate exists: $(test -f /opt/mailcow-dockerized/data/assets/ssl/seafile/cert.pem && echo 'YES' || echo 'NO')"
+    
+    # Restart nginx container to reload SSL certificates
+    cd /opt/mailcow-dockerized
+    docker compose restart nginx-mailcow
   become: true
   when: not seafile_cert_exists.stat.exists
+
+- name: Verify SSL certificate is available in MailCow directory
+  stat:
+    path: "/opt/mailcow-dockerized/data/assets/ssl/seafile/cert.pem"
+  register: mailcow_cert_check
+  become: true
+
+- name: Force copy SSL certificate to MailCow directory if missing
+  shell: |
+    # Ensure directory exists
+    mkdir -p /opt/mailcow-dockerized/data/assets/ssl/seafile
+    
+    # Copy certificates if they exist in letsencrypt
+    if [ -f "/etc/letsencrypt/live/{{ seafile_hostname }}/fullchain.pem" ]; then
+      cp /etc/letsencrypt/live/{{ seafile_hostname }}/fullchain.pem \
+         /opt/mailcow-dockerized/data/assets/ssl/seafile/cert.pem
+      cp /etc/letsencrypt/live/{{ seafile_hostname }}/privkey.pem \
+         /opt/mailcow-dockerized/data/assets/ssl/seafile/key.pem
+      
+      # Set permissions
+      chmod 644 /opt/mailcow-dockerized/data/assets/ssl/seafile/cert.pem
+      chmod 600 /opt/mailcow-dockerized/data/assets/ssl/seafile/key.pem
+      chown root:root /opt/mailcow-dockerized/data/assets/ssl/seafile/*
+      
+      echo "✅ SSL certificates copied successfully"
+    else
+      echo "❌ ERROR: Letsencrypt certificates not found!"
+      exit 1
+    fi
+  become: true
+  when: not mailcow_cert_check.stat.exists
   
 - name: Test Nginx configuration syntax
   shell: |

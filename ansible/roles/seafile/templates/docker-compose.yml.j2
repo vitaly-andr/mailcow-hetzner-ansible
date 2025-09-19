@@ -2,13 +2,23 @@
 # Integrated with MailCow infrastructure
 # Template: docker-compose.yml.j2
 
-version: '3.8'
+# version removed - deprecated in modern Docker Compose
 
 services:
   seafile:
     image: seafileltd/seafile-mc:{{ seafile_version }}
     container_name: seafile
     restart: unless-stopped
+    
+    # ✅ FIX: Install boto3 for S3 support in Community Edition via init script
+    command: >
+      bash -c "
+        echo '🔧 Installing boto3 to Seafile local site-packages...' &&
+        pip install boto3 --target /opt/seafile/seafile-server-13.0.8/seafile/lib/python3/site-packages/ &&
+        echo '✅ boto3 installed to Seafile PYTHONPATH!' &&
+        echo '🚀 Starting Seafile with proper initialization...' &&
+        exec /sbin/my_init -- /scripts/enterpoint.sh
+      "
     
     # ✅ FIX: Bind only to localhost to avoid conflicts
     ports:
@@ -24,7 +34,7 @@ services:
       - SEAFILE_MYSQL_DB_PORT=3306
       - SEAFILE_MYSQL_DB_USER={{ seafile_db_user }}
       - SEAFILE_MYSQL_DB_PASSWORD={{ seafile_db_password }}
-      - INIT_SEAFILE_MYSQL_ROOT_PASSWORD={{ lookup('env', 'INIT_SEAFILE_MYSQL_ROOT_PASSWORD') | default('') }}
+      - INIT_SEAFILE_MYSQL_ROOT_PASSWORD={{ mailcow_mysql_root_password_extracted | default('') }}
       
       # Database names
       - SEAFILE_MYSQL_DB_CCNET_DB_NAME={{ seafile_db_ccnet_name }}

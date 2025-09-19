@@ -36,9 +36,9 @@ cat > .env << EOF
 # Note: MYSQL_ROOT_PASSWORD will be loaded from mailcow.conf as DBROOT
 export SEAFILE_MYSQL_DB_USER="seafile"
 export SEAFILE_MYSQL_DB_PASSWORD="$(bw get password "Seafile Database")"
-export SEAFILE_MYSQL_DB_SEAFILE_DB_NAME="seafile"
-export SEAFILE_MYSQL_DB_CCNET_DB_NAME="ccnet"
-export SEAFILE_MYSQL_DB_SEAHUB_DB_NAME="seahub"
+export SEAFILE_MYSQL_DB_SEAFILE_DB_NAME="seafile_db"  # ✅ FIX: Add _db suffix to match actual database names
+export SEAFILE_MYSQL_DB_CCNET_DB_NAME="ccnet_db"     # ✅ FIX: Add _db suffix to match actual database names  
+export SEAFILE_MYSQL_DB_SEAHUB_DB_NAME="seahub_db"   # ✅ FIX: Add _db suffix to match actual database names
 
 # Seafile Admin Account (official variables)
 export INIT_SEAFILE_ADMIN_EMAIL="admin@andrianoff.online"
@@ -63,8 +63,9 @@ export S3_BLOCK_BUCKET="seafile-sputnik"
 
 # Cache Configuration (Redis shared with MailCow)
 export CACHE_PROVIDER="redis"
-export REDIS_HOST="redis-mailcow"
+export REDIS_HOST="mailcowdockerized-redis-mailcow-1"  # Real container name
 export REDIS_PORT="6379"
+# ℹ️ REDIS_PASSWORD НЕ экспортируется - извлекается из mailcow.conf автоматически!
 
 # SeaDoc Configuration
 export ENABLE_SEADOC="true"

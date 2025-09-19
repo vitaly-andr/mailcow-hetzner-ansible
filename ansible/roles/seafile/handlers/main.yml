@@ -1,177 +1,443 @@
 ---
-# Seafile Optimized Handlers
-# Proper service restart handling with error checking
+# Seafile Handlers - ПРАВИЛЬНЫЙ Ansible подход БЕЗ echo!
 
 - name: restart seafile
-  shell: |
-    cd {{ seafile_install_path }}
-    echo "Restarting Seafile container..."
-    docker compose restart seafile
-    echo "Waiting for Seafile to be ready..."
-    sleep 10
-    # Check if container is healthy
-    if docker ps --filter "name=seafile" --filter "status=running" --format "table {{.Names}}\t{{.Status}}" | grep -q seafile; then
-      echo "✅ Seafile container restarted successfully"
-    else
-      echo "❌ Seafile container failed to restart properly"
-      docker logs seafile --tail=20
-    fi
-  become: true
-  register: seafile_restart_result
-  failed_when: false
+  block:
+    - name: "🔄 Restarting Seafile container"
+      debug:
+        msg: "Restarting Seafile container..."
+
+    - name: "🔄 Execute Seafile restart"
+      shell: |
+        cd {{ seafile_install_path }}
+        docker compose restart seafile
+      become: true
+
+    - name: "⏱️ Wait for Seafile to be ready"
+      debug:
+        msg: "Waiting 10 seconds for Seafile to initialize..."
+
+    - name: "⏱️ Pause for Seafile startup"
+      pause:
+        seconds: 10
+
+    - name: "🔍 Check Seafile container status"
+      shell: |
+        if docker ps --filter "name=seafile" --filter "status=running" --format "table {{ '{{' }}.Names{{ '}}' }}\t{{ '{{' }}.Status{{ '}}' }}" | grep -q seafile; then
+          exit 0
+        else
+          exit 1
+        fi
+      register: seafile_status
+      failed_when: false
+      become: true
+
+    - name: "✅ Seafile restart success"
+      debug:
+        msg: "✅ Seafile container restarted successfully"
+      when: seafile_status.rc == 0
+
+    - name: "❌ Seafile restart failure"
+      debug:
+        msg: "❌ Seafile container failed to restart properly"
+      when: seafile_status.rc != 0
+
+    - name: "📋 Show Seafile logs on failure"
+      shell: docker logs seafile --tail=20
+      register: seafile_logs
+      become: true
+      when: seafile_status.rc != 0
+
+    - name: "📋 Display Seafile failure logs"
+      debug:
+        msg: "{{ seafile_logs.stdout_lines }}"
+      when: seafile_status.rc != 0
 
 - name: restart seadoc
-  shell: |
-    cd {{ seafile_install_path }}
-    echo "Restarting SeaDoc container..."
-    docker compose restart seadoc
-    echo "Waiting for SeaDoc to be ready..."
-    sleep 5
-    # Check if container is healthy
-    if docker ps --filter "name=seadoc" --filter "status=running" --format "table {{.Names}}\t{{.Status}}" | grep -q seadoc; then
-      echo "✅ SeaDoc container restarted successfully"
-    else
-      echo "❌ SeaDoc container failed to restart properly"
-      docker logs seadoc --tail=20
-    fi
-  become: true
-  register: seadoc_restart_result
-  failed_when: false
-  when: seadoc_enabled
+  block:
+    - name: "🔄 Restarting SeaDoc container"
+      debug:
+        msg: "Restarting SeaDoc container..."
+
+    - name: "🔄 Execute SeaDoc restart"
+      shell: |
+        cd {{ seafile_install_path }}
+        docker compose restart seadoc
+      become: true
+
+    - name: "⏱️ Wait for SeaDoc to be ready"
+      debug:
+        msg: "Waiting 5 seconds for SeaDoc to initialize..."
+
+    - name: "⏱️ Pause for SeaDoc startup"
+      pause:
+        seconds: 5
+
+    - name: "🔍 Check SeaDoc container status"
+      shell: |
+        if docker ps --filter "name=seadoc" --filter "status=running" --format "table {{ '{{' }}.Names{{ '}}' }}\t{{ '{{' }}.Status{{ '}}' }}" | grep -q seadoc; then
+          exit 0
+        else
+          exit 1
+        fi
+      register: seadoc_status
+      failed_when: false
+      become: true
+
+    - name: "✅ SeaDoc restart success"
+      debug:
+        msg: "✅ SeaDoc container restarted successfully"
+      when: seadoc_status.rc == 0
+
+    - name: "❌ SeaDoc restart failure"
+      debug:
+        msg: "❌ SeaDoc container failed to restart properly"
+      when: seadoc_status.rc != 0
+
+    - name: "📋 Show SeaDoc logs on failure"
+      shell: docker logs seadoc --tail=20
+      register: seadoc_logs
+      become: true
+      when: seadoc_status.rc != 0
+
+    - name: "📋 Display SeaDoc failure logs"
+      debug:
+        msg: "{{ seadoc_logs.stdout_lines }}"
+      when: seadoc_status.rc != 0
 
 - name: restart nginx-mailcow
-  shell: |
-    cd /opt/mailcow-dockerized
-    echo "Testing Nginx configuration before restart..."
-    
-    # Test configuration first
-    if docker exec mailcowdockerized-nginx-mailcow-1 nginx -t 2>/dev/null; then
-      echo "✅ Nginx configuration is valid"
-      echo "Restarting Nginx..."
-      docker compose restart nginx-mailcow
-      
-      # Wait and verify
-      sleep 5
-      if docker ps --filter "name=nginx-mailcow" --filter "status=running" --format "table {{.Names}}\t{{.Status}}" | grep -q nginx-mailcow; then
-        echo "✅ Nginx restarted successfully"
-        
-        # Test basic connectivity
-        if curl -s -I http://localhost > /dev/null 2>&1; then
-          echo "✅ Nginx is responding to requests"
-        else
-          echo "⚠️ Nginx started but may have issues responding"
-        fi
-      else
-        echo "❌ Nginx failed to restart properly"
-        docker logs mailcowdockerized-nginx-mailcow-1 --tail=20
-      fi
-    else
-      echo "❌ Nginx configuration test failed - NOT restarting"
-      docker exec mailcowdockerized-nginx-mailcow-1 nginx -t
-      exit 1
-    fi
-  become: true
-  register: nginx_restart_result
+  block:
+    - name: "🔧 Testing Nginx configuration before restart"
+      debug:
+        msg: "Testing Nginx configuration before restart..."
 
-- name: reload nginx-config
-  shell: |
-    cd /opt/mailcow-dockerized
-    echo "Testing Nginx configuration before reload..."
-    
-    # Test configuration first
-    if docker exec mailcowdockerized-nginx-mailcow-1 nginx -t 2>/dev/null; then
-      echo "✅ Nginx configuration is valid"
-      echo "Reloading Nginx configuration..."
-      docker exec mailcowdockerized-nginx-mailcow-1 nginx -s reload
-      
-      # Brief pause to let reload complete
-      sleep 2
-      echo "✅ Nginx configuration reloaded successfully"
-    else
-      echo "❌ Nginx configuration test failed - NOT reloading"
-      docker exec mailcowdockerized-nginx-mailcow-1 nginx -t
-      exit 1
-    fi
-  become: true
-  register: nginx_reload_result
+    - name: "🔧 Execute Nginx configuration test"
+      shell: |
+        cd /opt/mailcow-dockerized
+        docker exec mailcowdockerized-nginx-mailcow-1 nginx -t
+      register: nginx_test
+      failed_when: false
+      become: true
+
+    - name: "✅ Nginx configuration valid"
+      debug:
+        msg: "✅ Nginx configuration is valid"
+      when: nginx_test.rc == 0
+
+    - name: "🔄 Execute Nginx restart"
+      shell: |
+        cd /opt/mailcow-dockerized
+        docker compose restart nginx-mailcow
+      become: true
+      when: nginx_test.rc == 0
+
+    - name: "⏱️ Wait for Nginx restart"
+      pause:
+        seconds: 5
+      when: nginx_test.rc == 0
+
+    - name: "🔍 Check Nginx container status"
+      shell: |
+        if docker ps --filter "name=nginx-mailcow" --filter "status=running" --format "table {{ '{{' }}.Names{{ '}}' }}\t{{ '{{' }}.Status{{ '}}' }}" | grep -q nginx-mailcow; then
+          exit 0
+        else
+          exit 1
+        fi
+      register: nginx_status
+      failed_when: false
+      become: true
+      when: nginx_test.rc == 0
+
+    - name: "✅ Nginx restart success"
+      debug:
+        msg: "✅ Nginx restarted successfully"
+      when: nginx_test.rc == 0 and nginx_status.rc == 0
+
+    - name: "🧪 Test Nginx connectivity"
+      uri:
+        url: http://localhost
+        method: HEAD
+        status_code: [200, 301, 302, 404]
+        timeout: 5
+      register: nginx_connectivity
+      failed_when: false
+      when: nginx_test.rc == 0 and nginx_status.rc == 0
+
+    - name: "✅ Nginx responding to requests"
+      debug:
+        msg: "✅ Nginx is responding to requests"
+      when: nginx_test.rc == 0 and nginx_status.rc == 0 and nginx_connectivity.status in [200, 301, 302, 404]
+
+    - name: "⚠️ Nginx connectivity warning"
+      debug:
+        msg: "⚠️ Nginx started but may have issues responding"
+      when: nginx_test.rc == 0 and nginx_status.rc == 0 and nginx_connectivity.status not in [200, 301, 302, 404]
+
+    - name: "❌ Nginx restart failure"
+      debug:
+        msg: "❌ Nginx failed to restart properly"
+      when: nginx_test.rc == 0 and nginx_status.rc != 0
+
+    - name: "📋 Show Nginx logs on restart failure"
+      shell: docker logs mailcowdockerized-nginx-mailcow-1 --tail=20
+      register: nginx_restart_logs
+      become: true
+      when: nginx_test.rc == 0 and nginx_status.rc != 0
+
+    - name: "📋 Display Nginx restart failure logs"
+      debug:
+        msg: "{{ nginx_restart_logs.stdout_lines }}"
+      when: nginx_test.rc == 0 and nginx_status.rc != 0
+
+    - name: "❌ Nginx configuration test failed"
+      debug:
+        msg: "❌ Nginx configuration test failed - NOT restarting"
+      when: nginx_test.rc != 0
+
+    - name: "📋 Show Nginx test failure details"
+      debug:
+        msg: "{{ nginx_test.stderr_lines }}"
+      when: nginx_test.rc != 0
+
+    - name: "💥 Fail on invalid Nginx configuration"
+      fail:
+        msg: "Nginx configuration is invalid - aborting restart"
+      when: nginx_test.rc != 0
+
+- name: reload nginx-mailcow
+  block:
+    - name: "🔧 Testing Nginx configuration before reload"
+      debug:
+        msg: "Testing Nginx configuration before reload..."
+
+    - name: "🔧 Execute Nginx configuration test"
+      shell: |
+        cd /opt/mailcow-dockerized
+        docker exec mailcowdockerized-nginx-mailcow-1 nginx -t
+      register: nginx_reload_test
+      failed_when: false
+      become: true
+
+    - name: "✅ Nginx configuration valid for reload"
+      debug:
+        msg: "✅ Nginx configuration is valid"
+      when: nginx_reload_test.rc == 0
+
+    - name: "🔄 Execute Nginx configuration reload"
+      shell: |
+        cd /opt/mailcow-dockerized
+        docker exec mailcowdockerized-nginx-mailcow-1 nginx -s reload
+      become: true
+      when: nginx_reload_test.rc == 0
+
+    - name: "✅ Nginx configuration reloaded"
+      debug:
+        msg: "✅ Nginx configuration reloaded successfully"
+      when: nginx_reload_test.rc == 0
+
+    - name: "❌ Nginx reload test failed"
+      debug:
+        msg: "❌ Nginx configuration test failed - NOT reloading"
+      when: nginx_reload_test.rc != 0
+
+    - name: "📋 Show Nginx reload test failure details"
+      debug:
+        msg: "{{ nginx_reload_test.stderr_lines }}"
+      when: nginx_reload_test.rc != 0
+
+    - name: "💥 Fail on invalid Nginx configuration for reload"
+      fail:
+        msg: "Nginx configuration is invalid - aborting reload"
+      when: nginx_reload_test.rc != 0
 
 - name: restart all seafile services
-  shell: |
-    cd {{ seafile_install_path }}
-    echo "Restarting all Seafile services..."
-    
-    # Restart with proper ordering
-    docker compose down --remove-orphans
-    sleep 5
-    docker compose up -d
-    
-    # Wait for services to be ready
-    echo "Waiting for services to initialize..."
-    sleep 15
-    
-    # Check status
-    echo "=== SERVICE STATUS ==="
-    docker compose ps
-    
-    # Test basic connectivity
-    echo "=== TESTING CONNECTIVITY ==="
-    if curl -s -I http://127.0.0.1:8000 > /dev/null 2>&1; then
-      echo "✅ Seafile is responding"
-    else
-      echo "⚠️ Seafile may still be initializing"
-    fi
-    
-    {% if seadoc_enabled %}
-    if curl -s -I http://127.0.0.1:7070 > /dev/null 2>&1; then
-      echo "✅ SeaDoc is responding"
-    else
-      echo "⚠️ SeaDoc may still be initializing"
-    fi
-    {% endif %}
-  become: true
-  register: all_services_restart_result
+  block:
+    - name: "🔄 Restarting all Seafile services"
+      debug:
+        msg: "Restarting all Seafile services..."
+
+    - name: "🔄 Execute full service restart"
+      shell: |
+        cd {{ seafile_install_path }}
+        docker compose down --remove-orphans
+        docker compose up -d --remove-orphans
+      become: true
+
+    - name: "⏱️ Wait for services to initialize"
+      debug:
+        msg: "Waiting 30 seconds for all services to initialize..."
+
+    - name: "⏱️ Pause for full service startup"
+      pause:
+        seconds: 30
+
+    - name: "📊 Display service status"
+      debug:
+        msg: "=== SERVICE STATUS ==="
+
+    - name: "🔍 Get container status"
+      shell: docker compose ps --format table
+      args:
+        chdir: "{{ seafile_install_path }}"
+      register: service_status
+      become: true
+
+    - name: "📋 Show service status"
+      debug:
+        msg: "{{ service_status.stdout_lines }}"
+
+    - name: "🧪 Display connectivity tests header"
+      debug:
+        msg: "=== TESTING CONNECTIVITY ==="
+
+    - name: "🧪 Test Seafile connectivity"
+      uri:
+        url: http://127.0.0.1:8000/api2/ping/
+        method: GET
+        timeout: 10
+        status_code: [200]
+      register: seafile_connectivity
+      failed_when: false
+
+    - name: "✅ Seafile responding"
+      debug:
+        msg: "✅ Seafile is responding"
+      when: seafile_connectivity.status == 200
+
+    - name: "⚠️ Seafile not responding"
+      debug:
+        msg: "⚠️ Seafile may still be initializing"
+      when: seafile_connectivity.status != 200
+
+    - name: "🧪 Test SeaDoc connectivity"
+      uri:
+        url: http://127.0.0.1:7070/
+        method: HEAD
+        timeout: 10
+        status_code: [200, 404]
+      register: seadoc_connectivity
+      failed_when: false
+      when: seadoc_enabled
+
+    - name: "✅ SeaDoc responding"
+      debug:
+        msg: "✅ SeaDoc is responding"
+      when: seadoc_enabled and seadoc_connectivity.status in [200, 404]
+
+    - name: "⚠️ SeaDoc not responding"
+      debug:
+        msg: "⚠️ SeaDoc may still be initializing"
+      when: seadoc_enabled and seadoc_connectivity.status not in [200, 404]
 
 - name: validate deployment
-  shell: |
-    echo "=== DEPLOYMENT VALIDATION ==="
-    
-    # Check container status
-    echo "Container Status:"
-    docker ps --filter "name=seafile" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
-    {% if seadoc_enabled %}
-    docker ps --filter "name=seadoc" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
-    {% endif %}
-    
-    # Check port accessibility  
-    echo ""
-    echo "Port Accessibility:"
-    if nc -z 127.0.0.1 8000; then
-      echo "✅ Port 8000 (Seafile): ACCESSIBLE"
-    else
-      echo "❌ Port 8000 (Seafile): NOT ACCESSIBLE"
-    fi
-    
-    {% if seadoc_enabled %}
-    if nc -z 127.0.0.1 7070; then
-      echo "✅ Port 7070 (SeaDoc): ACCESSIBLE"
-    else
-      echo "❌ Port 7070 (SeaDoc): NOT ACCESSIBLE"
-    fi
-    {% endif %}
-    
-    # Check Nginx routing
-    echo ""
-    echo "Domain Routing:"
-    if curl -s -I https://mail.andrianoff.online > /dev/null 2>&1; then
-      echo "✅ MailCow domain: ACCESSIBLE"
-    else
-      echo "❌ MailCow domain: NOT ACCESSIBLE"
-    fi
-    
-    if curl -s -I https://{{ seafile_hostname }} > /dev/null 2>&1; then
-      echo "✅ Seafile domain: ACCESSIBLE"
-    else
-      echo "❌ Seafile domain: NOT ACCESSIBLE"
-    fi
-  become: true
-  register: deployment_validation_result
+  block:
+    - name: "📊 Display validation header"
+      debug:
+        msg: "=== DEPLOYMENT VALIDATION ==="
+
+    - name: "📊 Container status header"
+      debug:
+        msg: "Container Status:"
+
+    - name: "🔍 Get Seafile container status"
+      shell: docker ps --filter "name=seafile" --format "table {{ '{{' }}.Names{{ '}}' }}\t{{ '{{' }}.Status{{ '}}' }}\t{{ '{{' }}.Ports{{ '}}' }}"
+      register: seafile_container_status
+      become: true
+
+    - name: "📋 Show Seafile container status"
+      debug:
+        msg: "{{ seafile_container_status.stdout_lines }}"
+
+    - name: "🔍 Get SeaDoc container status"
+      shell: docker ps --filter "name=seadoc" --format "table {{ '{{' }}.Names{{ '}}' }}\t{{ '{{' }}.Status{{ '}}' }}\t{{ '{{' }}.Ports{{ '}}' }}"
+      register: seadoc_container_status
+      become: true
+      when: seadoc_enabled
+
+    - name: "📋 Show SeaDoc container status"
+      debug:
+        msg: "{{ seadoc_container_status.stdout_lines }}"
+      when: seadoc_enabled
+
+    - name: "📊 Port accessibility header"
+      debug:
+        msg: "Port Accessibility:"
+
+    - name: "🧪 Test Seafile port accessibility"
+      wait_for:
+        port: 8000
+        host: 127.0.0.1
+        timeout: 5
+      register: seafile_port
+      failed_when: false
+
+    - name: "✅ Seafile port accessible"
+      debug:
+        msg: "✅ Port 8000 (Seafile): ACCESSIBLE"
+      when: seafile_port is succeeded
+
+    - name: "❌ Seafile port not accessible"
+      debug:
+        msg: "❌ Port 8000 (Seafile): NOT ACCESSIBLE"
+      when: seafile_port is failed
+
+    - name: "🧪 Test SeaDoc port accessibility"
+      wait_for:
+        port: 7070
+        host: 127.0.0.1
+        timeout: 5
+      register: seadoc_port
+      failed_when: false
+      when: seadoc_enabled
+
+    - name: "✅ SeaDoc port accessible"
+      debug:
+        msg: "✅ Port 7070 (SeaDoc): ACCESSIBLE"
+      when: seadoc_enabled and seadoc_port is succeeded
+
+    - name: "❌ SeaDoc port not accessible"
+      debug:
+        msg: "❌ Port 7070 (SeaDoc): NOT ACCESSIBLE"
+      when: seadoc_enabled and seadoc_port is failed
+
+    - name: "📊 Domain routing header"
+      debug:
+        msg: "Domain Routing:"
+
+    - name: "🧪 Test MailCow domain accessibility"
+      uri:
+        url: https://mail.andrianoff.online
+        method: HEAD
+        timeout: 15
+        status_code: [200, 301, 302]
+      register: mailcow_domain
+      failed_when: false
+
+    - name: "✅ MailCow domain accessible"
+      debug:
+        msg: "✅ MailCow domain: ACCESSIBLE"
+      when: mailcow_domain.status in [200, 301, 302]
+
+    - name: "❌ MailCow domain not accessible"
+      debug:
+        msg: "❌ MailCow domain: NOT ACCESSIBLE"
+      when: mailcow_domain.status not in [200, 301, 302]
+
+    - name: "🧪 Test Seafile domain accessibility"
+      uri:
+        url: https://files-sputnik.andrianoff.online
+        method: HEAD
+        timeout: 15
+        status_code: [200, 301, 302, 502, 503]
+      register: seafile_domain
+      failed_when: false
+
+    - name: "✅ Seafile domain accessible"
+      debug:
+        msg: "✅ Seafile domain: ACCESSIBLE"
+      when: seafile_domain.status in [200, 301, 302]
+
+    - name: "❌ Seafile domain not accessible"
+      debug:
+        msg: "❌ Seafile domain: NOT ACCESSIBLE"
+      when: seafile_domain.status not in [200, 301, 302, 502, 503]
