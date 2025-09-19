@@ -1,3 +1,4 @@
 [submodule "ansible/roles/mailcow"]
 	path = ansible/roles/mailcow
-	url = git@github.com:mailcow/mailcow-ansiblerole.git
+	url = git@github.com:vitaly-andr/mailcow-ansiblerole.git
+	branch = production-improvements
